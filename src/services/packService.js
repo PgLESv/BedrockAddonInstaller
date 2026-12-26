@@ -1,169 +1,140 @@
 import { state, generatePackId } from '../core/state.js';
-import { parseManifestSafe, detectPackType } from '../parsers/manifest.js';
-import { validateBedrockManifest } from '../parsers/manifestValidator.js';
-import { isArchiveFile, decompressFile } from '../parsers/archive.js';
+import { parseManifestSafe, detectPackType, generateRandomUUID } from '../parsers/manifest.js';
+import { validateBedrockManifest, isValidVersion, toVersionArray } from '../parsers/manifestValidator.js';
+import { isArchiveFile, isManifestFile, isMacJunk, decompressFile } from '../parsers/archive.js';
 import { showToast } from '../utils/feedback.js';
 
-export async function extractPackFromZip(zip, manifestPath, options = {}) {
-    const {
-        suggestedPackType = null,
-        isFromWorld = false,
-        fromNestedZip = false,
-        originalPath = '',
-        fileName = ''
-    } = options;
+const dirName = path => path.slice(0, path.lastIndexOf('/') + 1);
+const baseName = path => path.split('/').pop();
+const typeFromFolder = path => path.match(/(?:^|\/)(behavior|resource)_packs\//)?.[1];
+const normalizeId = id => String(id || '').toLowerCase();
+const packId = pack => normalizeId(pack.manifest?.header?.uuid);
 
-    const manifestEntry = zip.file(manifestPath);
-    if (!manifestEntry) return null;
-
-    const rawContent = await manifestEntry.async('string');
-    const folderParts = manifestPath.split('/').filter(Boolean);
-    const folderName = folderParts.length > 1 ? folderParts[folderParts.length - 2] : (fileName.replace(/\.[^.]+$/, '') || 'Addon');
-    
-    const { manifest, isCorrupted } = parseManifestSafe(rawContent, folderName, isFromWorld);
-    const addonName = manifest.header?.name || folderName || 'Unknown';
-    
-    let packType = detectPackType(manifest) || suggestedPackType;
-    if (!packType || (packType !== 'behavior' && packType !== 'resource')) {
-        packType = 'unknown';
-    }
-
-    const addonRootPath = manifestPath.substring(0, manifestPath.lastIndexOf('/') + 1);
-    const addonFiles = {};
-    const promises = [];
-
-    zip.forEach((relativePath, zipEntry) => {
-        if (!zipEntry.dir) {
-            let relativePathInAddon = null;
-            if (addonRootPath && relativePath.startsWith(addonRootPath)) {
-                relativePathInAddon = relativePath.substring(addonRootPath.length);
-            } else if (!addonRootPath) {
-                relativePathInAddon = relativePath;
-            }
-            if (relativePathInAddon !== null) {
-                promises.push(
-                    zipEntry.async('blob').then(blob => {
-                        addonFiles[relativePathInAddon] = blob;
-                    })
-                );
-            }
-        }
+// Um manifest recriado sem módulos ganha o módulo do tipo escolhido; sem isso o jogo recusa o pack
+function addMissingModule(pack) {
+    if (!pack.hasCorruptedManifest || pack.type === 'unknown' || pack.manifest.modules.length > 0) return;
+    pack.manifest.modules.push({
+        type: pack.type === 'resource' ? 'resources' : 'data',
+        uuid: generateRandomUUID(),
+        version: [1, 0, 0]
     });
-
-    await Promise.all(promises);
-
-    const pathLooksWorld = /(^|\/)behavior_packs\//.test(manifestPath) || /(^|\/)resource_packs\//.test(manifestPath);
-    const isWorldPack = isFromWorld || (state.worldMode && pathLooksWorld);
-    const validation = validateBedrockManifest(manifest);
-
-    const addonData = {
-        _id: generatePackId(),
-        name: addonName,
-        files: addonFiles,
-        manifest: manifest,
-        validation: validation,
-        originalPath: originalPath || addonRootPath,
-        needsCategory: packType === 'unknown' && !isWorldPack,
-        fromWorld: isWorldPack,
-        fromNestedZip: fromNestedZip,
-        hasCorruptedManifest: isCorrupted || Boolean(manifest.header?.description?.includes('Manifest corrompido'))
-    };
-
-    if (packType === 'behavior') {
-        state.processedAddons.behaviorPacks.push(addonData);
-        state.activationState.behaviorPacks[addonData._id] = true;
-    } else if (packType === 'resource') {
-        state.processedAddons.resourcePacks.push(addonData);
-        state.activationState.resourcePacks[addonData._id] = true;
-    } else {
-        state.processedAddons.unknownPacks.push(addonData);
-        state.activationState.unknownPacks[addonData._id] = true;
-    }
-
-    return addonData;
 }
 
-export async function processAddonFile(file) {
+async function readPackName(zip, rootPath, manifest, fallbackName) {
+    const name = manifest.header?.name;
+    if (name !== 'pack.name') return String(name || fallbackName);
+    // "pack.name" é uma chave de tradução: o nome real fica no arquivo de idioma
+    const lang = await zip.file(`${rootPath}texts/en_US.lang`)?.async('string');
+    return lang?.match(/^\uFEFF?pack\.name=([^\t\r\n]+)/m)?.[1].trim() || fallbackName;
+}
+
+export async function extractPackFromZip(zip, manifestPath, options = {}) {
+    const { suggestedType, fromWorld = false, fromNestedZip = false, fileName = '' } = options;
+
+    const rootPath = dirName(manifestPath);
+    const folderName = baseName(rootPath.slice(0, -1)) || fileName.replace(/\.[^.]+$/, '') || 'Addon';
+    const rawContent = await zip.file(manifestPath).async('string');
+    const { manifest, isCorrupted } = parseManifestSafe(rawContent, folderName);
+
+    // O manifest fica fora de "files": a exportação grava a versão corrigida
+    const files = {};
+    await Promise.all(Object.values(zip.files)
+        .filter(entry => !entry.dir && entry.name.startsWith(rootPath) && entry.name !== manifestPath)
+        .map(async entry => { files[entry.name.slice(rootPath.length)] = await entry.async('blob'); }));
+
+    const pack = {
+        _id: generatePackId(),
+        type: detectPackType(manifest) || typeFromFolder(manifestPath) || suggestedType || 'unknown',
+        active: true,
+        name: await readPackName(zip, rootPath, manifest, folderName),
+        files,
+        manifest,
+        originalPath: fromWorld && !fromNestedZip ? rootPath : '',
+        fromWorld,
+        hasCorruptedManifest: isCorrupted
+    };
+    addMissingModule(pack);
+    pack.validation = validateBedrockManifest(manifest);
+    state.packs.push(pack);
+    return pack;
+}
+
+// Extrai os packs dos caminhos informados e devolve os arquivos (manifests e zips) de onde eles vieram
+export async function extractAllPacks(zip, paths, options = {}) {
+    const manifests = paths.filter(isManifestFile);
+    const archives = paths.filter(isArchiveFile);
+    const packRoots = manifests.map(dirName);
+
+    for (const path of archives) {
+        try {
+            const file = new File([await zip.file(path).async('blob')], baseName(path));
+            await processAddonFile(file, {
+                ...options,
+                fromNestedZip: true,
+                suggestedType: typeFromFolder(path) || options.suggestedType,
+                // Um zip dentro da pasta de um pack pode ser só um anexo dele
+                optional: packRoots.some(root => path.startsWith(root))
+            });
+        } catch (error) {
+            console.error(`Erro ao ler ${path}:`, error);
+            state.skipped.push({ name: path, reason: 'arquivo corrompido' });
+        }
+    }
+
+    for (const path of manifests) {
+        try {
+            await extractPackFromZip(zip, path, options);
+        } catch (error) {
+            console.error(`Erro ao extrair ${path}:`, error);
+            state.skipped.push({ name: path, reason: 'não foi possível ler este mod' });
+        }
+    }
+
+    return [...manifests, ...archives];
+}
+
+export async function processAddonFile(file, options = {}) {
     try {
         const zip = await decompressFile(file);
-        const fileCount = Object.keys(zip.files).length;
-        if (fileCount === 0) {
-            console.warn(`Arquivo ${file.name} parece estar vazio`);
-            return;
-        }
-
-        const nestedArchives = [];
-        const manifestFiles = [];
-
-        zip.forEach((relativePath, zipEntry) => {
-            if (!zipEntry.dir) {
-                if (isArchiveFile(zipEntry.name)) {
-                    nestedArchives.push({ path: relativePath, entry: zipEntry });
-                } else if (zipEntry.name.toLowerCase().endsWith('manifest.json')) {
-                    manifestFiles.push({ path: relativePath, entry: zipEntry });
-                }
-            }
-        });
-
-        if (nestedArchives.length > 0) {
-            for (const nested of nestedArchives) {
-                try {
-                    const nestedBlob = await nested.entry.async('blob');
-                    const nestedFileName = nested.path.split('/').pop();
-                    const nestedFile = new File([nestedBlob], nestedFileName, { type: 'application/zip' });
-                    await processAddonFile(nestedFile);
-                } catch (err) {
-                    console.error(`Erro ao processar nested ${nested.path}:`, err);
-                }
-            }
-        }
-
-        if (manifestFiles.length > 0) {
-            for (const mf of manifestFiles) {
-                await extractPackFromZip(zip, mf.path, { fileName: file.name });
-            }
-        }
-    } catch (err) {
-        console.error(`Erro ao processar addon ${file.name}:`, err);
-        showToast(`Erro ao processar ${file.name}: ${err.message}`, 'error');
+        const paths = Object.keys(zip.files).filter(p => !zip.files[p].dir && !isMacJunk(p));
+        const sources = await extractAllPacks(zip, paths, { ...options, fileName: file.name });
+        if (sources.length === 0) throw new Error('nenhum manifest.json encontrado');
+    } catch (error) {
+        console.error(`Erro ao processar addon ${file.name}:`, error);
+        if (!options.optional) state.skipped.push({ name: file.name, reason: error.message });
     }
 }
 
-export function togglePackActivation(packId, packType, checked) {
-    if (packType === 'behavior') {
-        state.activationState.behaviorPacks[packId] = checked;
-    } else if (packType === 'resource') {
-        state.activationState.resourcePacks[packId] = checked;
-    } else if (packType === 'unknown') {
-        state.activationState.unknownPacks[packId] = checked;
-    }
+const findPack = id => state.packs.find(p => p._id === id);
+
+export function togglePackActivation(id, checked) {
+    const pack = findPack(id);
+    if (pack) pack.active = checked;
 }
 
-export function saveEditEssentials(packId, packType, packInternalId, uuid, versionStr) {
+export function setAllPacksActive(active) {
+    state.packs.forEach(pack => { pack.active = active; });
+}
+
+export function saveEditEssentials(id, uuid, versionStr) {
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuidRe.test(uuid)) {
         showToast('UUID inválido. Use o formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', 'error');
         return false;
     }
-    const verParts = (versionStr || '').split('.').map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-    if (verParts.length !== 3) {
+    if (!isValidVersion(versionStr)) {
         showToast('Versão inválida. Use o formato major.minor.patch (ex: 1.0.0)', 'error');
         return false;
     }
-
-    const list = packType === 'behavior' ? state.processedAddons.behaviorPacks
-              : packType === 'resource' ? state.processedAddons.resourcePacks
-              : state.processedAddons.unknownPacks;
-    const pack = list.find(p => p._id === packInternalId);
+    const pack = findPack(id);
     if (!pack) {
         showToast('Pack não encontrado.', 'error');
         return false;
     }
 
-    pack.manifest = pack.manifest || { header: {} };
     pack.manifest.header = pack.manifest.header || {};
     pack.manifest.header.uuid = uuid;
-    pack.manifest.header.version = verParts;
+    pack.manifest.header.version = pack.manifest.format_version >= 3 ? versionStr : toVersionArray(versionStr);
 
     // Atualiza status de validação de schema
     pack.validation = validateBedrockManifest(pack.manifest);
@@ -175,150 +146,76 @@ export function saveEditEssentials(packId, packType, packInternalId, uuid, versi
     return true;
 }
 
-export function dedupeActivation() {
-    const all = [
-        ...state.processedAddons.behaviorPacks.map(p => ({ ...p, _t: 'behavior' })),
-        ...state.processedAddons.resourcePacks.map(p => ({ ...p, _t: 'resource' })),
-        ...state.processedAddons.unknownPacks.map(p => ({ ...p, _t: 'unknown' }))
-    ];
-    const groups = {};
-    all.forEach(p => {
-        const key = p?.manifest?.header?.uuid || `no-uuid:${p.name}`;
-        groups[key] = groups[key] || [];
-        groups[key].push(p);
-    });
-
-    let changed = 0;
-    let groupsCount = 0;
-
-    Object.values(groups).forEach(items => {
-        if (items.length > 1) {
-            groupsCount++;
-            items.forEach((p, idx) => {
-                const target = p._t === 'behavior' ? state.activationState.behaviorPacks
-                              : p._t === 'resource' ? state.activationState.resourcePacks
-                              : state.activationState.unknownPacks;
-                const id = p._id;
-                if (idx === 0) {
-                    target[id] = true;
-                } else {
-                    if (target[id] !== false) changed++;
-                    target[id] = false;
-                }
-            });
-        }
-    });
-
-    state.uiFeedback = state.uiFeedback || {};
-    state.uiFeedback.dedupe = { changed, groups: groupsCount, ts: Date.now() };
+export function categorizeUnknownPack(id, type) {
+    const pack = findPack(id);
+    if (!pack || !type) return;
+    pack.type = type;
+    pack.originalPath = '';
+    addMissingModule(pack);
+    pack.validation = validateBedrockManifest(pack.manifest);
 }
 
-export function resolveDuplicateChoiceByIndex(groupKey, indexInGroup) {
-    const all = [
-        ...state.processedAddons.behaviorPacks.map(p => ({ ...p, _t: 'behavior' })),
-        ...state.processedAddons.resourcePacks.map(p => ({ ...p, _t: 'resource' })),
-        ...state.processedAddons.unknownPacks.map(p => ({ ...p, _t: 'unknown' }))
-    ];
-    const matches = all.filter(p => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    if (matches.length === 0) return;
-    const idx = parseInt(indexInGroup, 10);
-    if (isNaN(idx) || idx < 0 || idx >= matches.length) return;
-    state.duplicateSelection[groupKey] = idx;
-    matches.forEach((p, i) => {
-        const target = p._t === 'behavior' ? state.activationState.behaviorPacks
-                      : p._t === 'resource' ? state.activationState.resourcePacks
-                      : state.activationState.unknownPacks;
-        target[p._id] = (i === idx);
-    });
-}
-
-export function resolveDuplicateNone(groupKey) {
-    const all = [
-        ...state.processedAddons.behaviorPacks.map(p => ({ ...p, _t: 'behavior' })),
-        ...state.processedAddons.resourcePacks.map(p => ({ ...p, _t: 'resource' })),
-        ...state.processedAddons.unknownPacks.map(p => ({ ...p, _t: 'unknown' }))
-    ];
-    const matches = all.filter(p => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    state.duplicateSelection[groupKey] = -1;
-    matches.forEach(p => {
-        const target = p._t === 'behavior' ? state.activationState.behaviorPacks
-                      : p._t === 'resource' ? state.activationState.resourcePacks
-                      : state.activationState.unknownPacks;
-        target[p._id] = false;
-    });
-}
-
-export function resolveDuplicateBoth(groupKey) {
-    const all = [
-        ...state.processedAddons.behaviorPacks.map(p => ({ ...p, _t: 'behavior' })),
-        ...state.processedAddons.resourcePacks.map(p => ({ ...p, _t: 'resource' })),
-        ...state.processedAddons.unknownPacks.map(p => ({ ...p, _t: 'unknown' }))
-    ];
-    const matches = all.filter(p => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    state.duplicateSelection[groupKey] = -2;
-    matches.forEach(p => {
-        const target = p._t === 'behavior' ? state.activationState.behaviorPacks
-                      : p._t === 'resource' ? state.activationState.resourcePacks
-                      : state.activationState.unknownPacks;
-        target[p._id] = true;
-    });
-}
-
-export function categorizeUnknownPack(packIndex, newCategory) {
-    if (!newCategory || packIndex === undefined) return;
-    const pack = state.processedAddons.unknownPacks[packIndex];
-    if (!pack) return;
-
-    delete pack.needsCategory;
-    if (newCategory === 'behavior') {
-        state.processedAddons.behaviorPacks.push(pack);
-        state.activationState.behaviorPacks[pack._id] = true;
-    } else if (newCategory === 'resource') {
-        state.processedAddons.resourcePacks.push(pack);
-        state.activationState.resourcePacks[pack._id] = true;
+// Packs repetidos: [chave, packs][] com o mesmo UUID (ou o mesmo nome, quando não há UUID)
+export function getDuplicateGroups() {
+    const groups = new Map();
+    for (const pack of state.packs) {
+        const key = packId(pack) || `no-uuid:${pack.name}`;
+        groups.set(key, [...(groups.get(key) || []), pack]);
     }
-    state.processedAddons.unknownPacks.splice(packIndex, 1);
-    delete state.activationState.unknownPacks[pack._id];
+    return [...groups].filter(([, packs]) => packs.length > 1);
 }
 
-export function selectAllPacks() {
-    Object.keys(state.activationState.behaviorPacks).forEach(id => { state.activationState.behaviorPacks[id] = true; });
-    Object.keys(state.activationState.resourcePacks).forEach(id => { state.activationState.resourcePacks[id] = true; });
-    Object.keys(state.activationState.unknownPacks).forEach(id => { state.activationState.unknownPacks[id] = true; });
+// choice: posição do único pack que fica ligado, 'all' ou 'none'
+export function chooseDuplicate(groupKey, choice) {
+    const group = getDuplicateGroups().find(([key]) => key === groupKey);
+    group?.[1].forEach((pack, i) => { pack.active = choice === 'all' || String(i) === choice; });
 }
 
-export function deselectAllPacks() {
-    Object.keys(state.activationState.behaviorPacks).forEach(id => { state.activationState.behaviorPacks[id] = false; });
-    Object.keys(state.activationState.resourcePacks).forEach(id => { state.activationState.resourcePacks[id] = false; });
-    Object.keys(state.activationState.unknownPacks).forEach(id => { state.activationState.unknownPacks[id] = false; });
+export function dedupeActivation() {
+    const groups = getDuplicateGroups();
+    const wasActive = new Set(state.packs.filter(p => p.active));
+    groups.forEach(([key]) => chooseDuplicate(key, '0'));
+    state.dedupe = {
+        changed: [...wasActive].filter(p => !p.active).length,
+        groups: groups.length
+    };
 }
 
-export function generateBehaviorPacksActivation() {
-    const activePacks = [];
-    state.processedAddons.behaviorPacks.forEach(pack => {
-        if (state.activationState.behaviorPacks[pack._id]) {
-            const uuid = pack?.manifest?.header?.uuid;
-            const version = pack?.manifest?.header?.version;
-            if (uuid && Array.isArray(version) && version.length === 3) {
-                activePacks.push({ pack_id: uuid, version });
-            }
-        }
-    });
-    return activePacks;
+const packsForEntry = (entry, type) =>
+    state.packs.filter(p => p.type === type && packId(p) && packId(p) === normalizeId(entry?.pack_id));
+
+const sameVersion = (a, b) => isValidVersion(a) && isValidVersion(b) && String(toVersionArray(a)) === String(toVersionArray(b));
+
+export function findPackForEntry(entry, type) {
+    const packs = packsForEntry(entry, type);
+    return packs.find(p => sameVersion(p.manifest.header.version, entry.version)) || packs[0];
 }
 
-export function generateResourcePacksActivation() {
-    const activePacks = [];
-    state.processedAddons.resourcePacks.forEach(pack => {
-        if (state.activationState.resourcePacks[pack._id]) {
-            const uuid = pack?.manifest?.header?.uuid;
-            const version = pack?.manifest?.header?.version;
-            if (uuid && Array.isArray(version) && version.length === 3) {
-                activePacks.push({ pack_id: uuid, version });
-            }
-        }
-    });
-    return activePacks;
+// Itens da lista do mapa cujo mod não veio no arquivo (ex: instalado fora da pasta do mundo)
+export function getExternalEntries(type) {
+    return (state.worldData?.activation[type] || []).filter(entry => packsForEntry(entry, type).length === 0);
+}
+
+// Parte da lista original do mapa, para manter a ordem e os campos extras, e soma os packs novos
+export function buildActivationList(type) {
+    const pending = new Set(state.packs.filter(p =>
+        p.type === type && p.active && packId(p) && isValidVersion(p.manifest.header.version)));
+    const external = new Set(getExternalEntries(type));
+    const list = [];
+    // shortcut: a lista sempre recebe a versão como [1, 0, 0], mudar se o servidor exigir texto para format_version 3
+    const add = (pack, entry) => {
+        const { uuid, version } = pack.manifest.header;
+        const keepVersion = sameVersion(entry?.version, version);
+        list.push({ ...entry, pack_id: uuid, version: keepVersion ? entry.version : toVersionArray(version) });
+        pending.delete(pack);
+    };
+
+    for (const entry of state.worldData?.activation[type] || []) {
+        if (external.has(entry)) list.push(entry);
+        else packsForEntry(entry, type).filter(p => pending.has(p)).forEach(p => add(p, entry));
+    }
+    pending.forEach(pack => add(pack));
+    return list;
 }
 
 export function formatPacksJson(packs) {

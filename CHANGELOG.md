@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Novo visual (2026-12-26)
+- A página virou um corte do terreno: a ferramenta fica sob o céu, os tutoriais na terra e na pedra, e o rodapé na rocha-mãe. No modo escuro, o céu vira noite.
+- A área de envio é uma bancada: cada arquivo ocupa um espaço da grade.
+- Textos mais curtos, sem emojis, e o mesmo nome de botão em toda a página e no README.
+- Fontes guardadas em `fonts/`, para funcionar offline e sem serviço externo.
+
+### Correções da auditoria (2026-12-26)
+- **Mapas**: a lista de ativação original é respeitada (ligado/desligado, ordem, campos extras e mods instalados fora do arquivo).
+- **Versão em texto**: packs com `"version": "1.3.1"` (format_version 3) entram na lista de ativação, gravados como `[1, 3, 1]`.
+- **Manifest corrigido**: a correção automática ou manual agora vai também para o `.zip` completo.
+- **Arquivos ignorados**: tudo que não pôde ser lido aparece em um aviso nos resultados. `Manifest.json` com maiúscula é aceito em mapas.
+- **TAR**: nomes longos (GNU e PAX) não são mais cortados, arquivos vazios são mantidos e caminhos com `..` são recusados.
+- **Service Worker**: busca o site na rede primeiro e usa o cache só quando offline, para que as atualizações cheguem a quem já visitou.
+- **Lista de envio**: remover o mapa sai do modo mapa, e adicionar um mapa não descarta mais os outros mods.
+- **Detecção**: arquivos ocultos do Mac não viram packs, pastas como `MobsDB` não são confundidas com mapas e mapas em `.tgz` são reconhecidos.
+- **Tipo do pack**: manifest ilegível usa o tipo da pasta ou pergunta ao usuário.
+- **Interface**: a escolha de mods repetidos segue o estado real, `pack.name` é trocado pelo nome do mod, o limite de tamanho (agora 2 GB) aparece corretamente na mensagem e as dicas abrem pelo teclado.
+- **Bibliotecas**: removidas `JSZip-Utils` e `Pako` (o navegador já descompacta gzip). `JSZip` tem verificação de integridade.
+- **Código e testes**: um único registro de packs no lugar de três listas paralelas, e testes de ponta a ponta em `scripts/test-flows.js`.
+
 - **Priorização Total para Instalação em Servidores Bedrock (EnxadaHost)**:
   - Reorganização de toda a interface e documentação com foco primário em servidores dedicados.
   - O **Tutorial 1** agora é o tutorial completo de servidor, exibido aberto por padrão e destacado com badge especial.

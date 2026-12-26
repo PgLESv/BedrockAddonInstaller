@@ -1,3 +1,15 @@
+// Aceita [1, 0, 0] e o formato em texto "1.0.0", usado no format_version 3
+export function isValidVersion(version) {
+    if (Array.isArray(version)) {
+        return version.length === 3 && version.every(n => Number.isInteger(n) && n >= 0);
+    }
+    return typeof version === 'string' && /^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$/.test(version);
+}
+
+export function toVersionArray(version) {
+    return Array.isArray(version) ? version : version.split(/[-+]/)[0].split('.').map(Number);
+}
+
 export function validateBedrockManifest(manifest) {
     const errors = [];
     const warnings = [];
@@ -27,14 +39,14 @@ export function validateBedrockManifest(manifest) {
 
         if (!header.version) {
             errors.push('Versão ("header.version") ausente no manifest.');
-        } else if (!Array.isArray(header.version) || header.version.length !== 3 || header.version.some(n => typeof n !== 'number' || isNaN(n) || n < 0)) {
-            errors.push('Versão inválida. O Minecraft exige que a versão seja uma lista com 3 números inteiros [ex: 1, 0, 0].');
+        } else if (!isValidVersion(header.version)) {
+            errors.push('Versão inválida. O Minecraft exige 3 números inteiros (ex: [1, 0, 0] ou "1.0.0").');
         }
 
         if (!header.min_engine_version) {
             warnings.push('"min_engine_version" ausente no header (indica para qual versão do Minecraft o mod foi feito).');
-        } else if (!Array.isArray(header.min_engine_version) || header.min_engine_version.length !== 3) {
-            warnings.push('"min_engine_version" deve ser uma lista com 3 números [ex: 1, 20, 0].');
+        } else if (!isValidVersion(header.min_engine_version)) {
+            warnings.push('"min_engine_version" deve ter 3 números (ex: [1, 20, 0] ou "1.20.0").');
         }
     }
 
