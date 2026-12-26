@@ -28,11 +28,11 @@ Se você não entende termos técnicos de Minecraft, não se preocupe! Aqui est�
 1. **Passo 1: Envie seus arquivos**  
    Abra a página no navegador. Arraste ou clique no botão verde para escolher os arquivos do seu mod (`.mcpack`, `.mcaddon`, `.zip`) ou o arquivo do seu mapa (`.mcworld`).
 2. **Passo 2: Clique em Processar Addons**  
-   Aperte o botão verde **"🚀 Passo 2: Processar Addons"**. O sistema lerá e organizará tudo sozinho em segundos.
+   Aperte o botão verde **"Processar Addons"**. O sistema lerá e organizará tudo sozinho em segundos.
 3. **Passo 3: Escolha o que ativar e Baixe!**  
    - Marque a caixinha ✅ dos mods que quer deixar ligados.
-   - Para **SERVIDORES (EnxadaHost)**: Clique em **"📥 Baixar Addons Organizados"**. O sistema gera um `.zip` com tudo pronto na raiz: `behavior_packs/`, `resource_packs/`, `world_behavior_packs.json` e `world_resource_packs.json`.
-   - Para **JOGO LOCAL (Celular/PC)**: Você pode baixar o `.zip` completo ou clicar em **"📥 Baixar .mcpack"** ao lado de um mod específico para instalá-lo com 1 clique!
+   - Para **SERVIDORES (EnxadaHost)**: Clique em **"Baixar Addons Organizados"**. O sistema gera um `.zip` com tudo pronto na raiz: `behavior_packs/`, `resource_packs/`, `world_behavior_packs.json` e `world_resource_packs.json`.
+   - Para **JOGO LOCAL (Celular/PC)**: Você pode baixar o `.zip` completo ou clicar em **"Baixar .mcpack"** ao lado de um mod específico para instalá-lo com 1 clique!
 
 ---
 
@@ -41,7 +41,7 @@ Se você não entende termos técnicos de Minecraft, não se preocupe! Aqui est�
 Esta ferramenta foi planejada especialmente para quem administra servidores Bedrock na **EnxadaHost**! Siga estes passos simples:
 
 ### 1. Baixe o pacote pronto da ferramenta
-- Depois de processar seus mods nesta ferramenta e marcar as caixinhas ✅ de ativação, clique no botão azul **"📥 Baixar Addons Organizados (.zip)"**.
+- Depois de processar seus mods nesta ferramenta e marcar as caixinhas ✅ de ativação, clique no botão verde **"Baixar Addons Organizados"**.
 - Extraia o arquivo `.zip` no seu computador ou celular. Você verá 4 itens:
   - 📁 Pasta `behavior_packs`
   - 📁 Pasta `resource_packs`
@@ -98,7 +98,7 @@ A forma mais fácil e garantida de ter um mundo com experimentos no servidor é:
 ## 📱 TUTORIAL 3: Como Instalar no CELULAR (Android e iOS)
 
 ### Opção A — O Método Mais Fácil (Mod Avulso `.mcpack` com 1 Toque)
-1. Na lista de resultados da ferramenta, clique no botão **"📥 Baixar .mcpack"** ao lado do mod que você quer.
+1. Na lista de resultados da ferramenta, clique no botão **"Baixar .mcpack"** ao lado do mod que você quer.
 2. Abra o gerenciador de arquivos do seu celular (ou o app gratuito **ZArchiver**).
 3. Vá na pasta **Download** e dê **um toque** em cima do arquivo `.mcpack` ou `.mcaddon` baixado.
 4. Escolha **"Abrir com Minecraft"** (se perguntar, selecione "Sempre").
@@ -131,7 +131,7 @@ Se você baixou o pacote `.zip` completo gerado por esta ferramenta:
 ## 💻 TUTORIAL 4: Como Instalar no COMPUTADOR (Windows 10 / 11)
 
 ### Opção A — Instalação com 2 Cliques (Mod Avulso `.mcpack`)
-1. Clique no botão **"📥 Baixar .mcpack"** no card do mod que deseja instalar.
+1. Clique no botão **"Baixar .mcpack"** no card do mod que deseja instalar.
 2. Abra a pasta **Downloads** no seu computador.
 3. Dê **dois cliques** rápidos no arquivo `.mcpack`.
 4. O Minecraft Bedrock vai abrir automaticamente e instalar o mod sozinho!
@@ -187,13 +187,16 @@ Se você deseja rodar localmente no seu computador ou contribuir com o código:
 git clone https://github.com/PgLESv/BedrockAddonInstaller.git
 cd BedrockAddonInstaller
 
-# 2. Iniciar servidor local
+# 2. Instalar as ferramentas de teste e build
+npm install
+
+# 3. Iniciar servidor local
 npm start
 
-# 3. Rodar a suíte de testes automatizados
+# 4. Rodar a suíte de testes automatizados
 npm test
 
-# 4. Recompilar o bundle de produção (caso altere arquivos em src/)
+# 5. Recompilar o bundle de produção (caso altere arquivos em src/)
 npm run build
 ```
 
@@ -203,6 +206,6 @@ npm run build
 
 ## 📄 Licença e Aviso Legal
 
-Distribuído sob a licença MIT. Consulte `LICENSE` para mais detalhes.
+Distribuído sob a licença MIT. Consulte `LICENSE` para mais detalhes. As fontes Jersey 20 e Atkinson Hyperlegible, em `fonts/`, usam a SIL Open Font License.
 
 **Aviso Legal:** Este é um projeto de código aberto mantido de forma independente pela comunidade e **não possui qualquer afiliação, patrocínio ou endosso** da Mojang Studios ou da Microsoft Corporation. Minecraft® é marca registrada da Mojang Synergies AB.

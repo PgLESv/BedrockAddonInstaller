@@ -6,12 +6,12 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1a1a1a",
-  "theme_color": "#667eea",
+  "background_color": "#A9D4EE",
+  "theme_color": "#A9D4EE",
   "categories": ["utilities", "games"],
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='12' width='64' height='64' fill='%234caf50'/%3E%3Cpath d='M20 36l12-16 12 16' stroke='%23fff' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%237A5236' d='M0 0h8v8H0z'/%3E%3Cpath fill='%234F8A2B' d='M0 0h8v3H7v1H6V3H4v2H3V3H2v1H1V3H0z'/%3E%3C/svg%3E",
       "sizes": "64x64 128x128 256x256 512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"

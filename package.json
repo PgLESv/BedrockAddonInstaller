@@ -6,8 +6,8 @@
   "scripts": {
     "start": "npx serve .",
     "dev": "npx serve .",
-    "build": "npx esbuild src/main.js --bundle --outfile=script.js --format=iife",
-    "test": "node scripts/test.js"
+    "build": "esbuild src/main.js --bundle --outfile=script.js --format=iife",
+    "test": "node scripts/test.js && node scripts/test-flows.js"
   },
   "keywords": [
     "minecraft",
@@ -17,5 +17,9 @@
     "mcworld"
   ],
   "author": "PgL",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jszip": "3.10.1"
+  }
 }

@@ -13,5 +13,7 @@ export function sanitizeFolderName(name) {
         .replace(/[<>:"/\\|?*]/g, '_')
         .replace(/\s+/g, ' ')
         .trim()
-        .substring(0, 100) || 'Pack';
+        .substring(0, 100)
+        // O Windows ignora pontos e espaços no fim; também impede um nome ".."
+        .replace(/[. ]+$/, '') || 'Pack';
 }

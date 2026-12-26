@@ -16,11 +16,8 @@ export function truncateName(name, maxLen = 35) {
     return (truncLen > 0 ? baseName.slice(0, truncLen) : baseName) + '...' + extension;
 }
 
-export function getFileIcon(fileName) {
-    const name = (fileName || '').toLowerCase();
-    if (name.endsWith('.mcworld')) return '🌍';
-    if (name.endsWith('.mcpack') || name.endsWith('.mcaddon')) return '📦';
-    if (name.endsWith('.zip')) return '🗜️';
-    if (name.endsWith('.tar') || name.endsWith('.gz') || name.endsWith('.tgz')) return '📁';
-    return '📄';
+// Nome do desenho em pixel (símbolo px-* do index.html)
+export function getFileKind(fileName) {
+    if (/\.mcworld$/i.test(fileName)) return 'world';
+    return /\.(mcpack|mcaddon)$/i.test(fileName) ? 'pack' : 'archive';
 }

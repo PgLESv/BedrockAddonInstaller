@@ -1,9 +1,9 @@
 (() => {
   // src/core/config.js
   var CONFIG = {
-    MAX_FILE_SIZE: 3 * 1024 * 1024 * 1024,
+    // Navegadores não conseguem ler arquivos maiores que ~2 GB para a memória
+    MAX_FILE_SIZE: 2 * 1024 * 1024 * 1024,
     MAX_FILES: 200,
-    CACHE_TTL: 5 * 60 * 1e3,
     COMPRESSION_LEVEL: 6,
     SUPPORTED_EXTENSIONS: [".zip", ".mcpack", ".mcaddon", ".mcworld", ".tar", ".gz", ".tgz"]
   };
@@ -14,53 +14,36 @@
     return `pack_${Date.now()}_${__packIdSeq++}`;
   }
   var state = {
+    // Em worldMode, o mapa é sempre uploadedFiles[0]
     uploadedFiles: [],
-    processedAddons: {
-      behaviorPacks: [],
-      resourcePacks: [],
-      unknownPacks: []
-    },
-    activationState: {
-      behaviorPacks: {},
-      resourcePacks: {},
-      unknownPacks: {}
-    },
     worldMode: false,
+    // { name, activation: { behavior, resource } }: listas de ativação originais do mapa (null se não existirem)
     worldData: null,
-    uiFeedback: {
-      dedupe: null
-    },
-    duplicateSelection: {},
-    _cache: {
-      decompressedFiles: /* @__PURE__ */ new Map(),
-      lastCleanup: Date.now()
-    }
+    // Cada pack tem type ('behavior' | 'resource' | 'unknown') e active (ligado/desligado)
+    packs: [],
+    // { name, reason } de tudo que não pôde ser lido
+    skipped: [],
+    dedupe: null
   };
   function resetProcessedAddons() {
-    state.processedAddons = {
-      behaviorPacks: [],
-      resourcePacks: [],
-      unknownPacks: []
-    };
-    state.activationState = {
-      behaviorPacks: {},
-      resourcePacks: {},
-      unknownPacks: {}
-    };
+    state.packs = [];
+    state.skipped = [];
+    state.worldData = null;
+    state.dedupe = null;
   }
   function clearState() {
     state.uploadedFiles = [];
-    resetProcessedAddons();
     state.worldMode = false;
-    state.worldData = null;
-    state.uiFeedback = { dedupe: null };
-    state.duplicateSelection = {};
+    resetProcessedAddons();
   }
 
   // src/ui/elements.js
   var elements = {
     get dropZone() {
       return document.getElementById("dropZone");
+    },
+    get craftGrid() {
+      return document.getElementById("craftGrid");
     },
     get fileInput() {
       return document.getElementById("fileInput");
@@ -119,9 +102,6 @@
     get additionalAddons() {
       return document.getElementById("additionalAddons");
     },
-    get additionalAddonsList() {
-      return document.getElementById("additionalAddonsList");
-    },
     get resultsTitle() {
       return document.getElementById("resultsTitle");
     },
@@ -132,6 +112,28 @@
       return document.getElementById("activationDescription");
     }
   };
+
+  // src/utils/formatters.js
+  function formatFileSize(bytes) {
+    if (bytes === 0) return "0 Bytes";
+    if (!bytes || isNaN(bytes)) return "0 Bytes";
+    const k = 1024;
+    const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + " " + sizes[i];
+  }
+  function truncateName(name, maxLen = 35) {
+    if (!name || name.length <= maxLen) return name || "";
+    const ext = name.lastIndexOf(".");
+    const extension = ext > -1 ? name.slice(ext) : "";
+    const baseName2 = ext > -1 ? name.slice(0, ext) : name;
+    const truncLen = maxLen - extension.length - 3;
+    return (truncLen > 0 ? baseName2.slice(0, truncLen) : baseName2) + "..." + extension;
+  }
+  function getFileKind(fileName) {
+    if (/\.mcworld$/i.test(fileName)) return "world";
+    return /\.(mcpack|mcaddon)$/i.test(fileName) ? "pack" : "archive";
+  }
 
   // src/utils/feedback.js
   var toastTimeout = null;
@@ -170,437 +172,75 @@
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function sanitizeFolderName(name) {
-    return (name || "").replace(/[<>:"/\\|?*]/g, "_").replace(/\s+/g, " ").trim().substring(0, 100) || "Pack";
+    return (name || "").replace(/[<>:"/\\|?*]/g, "_").replace(/\s+/g, " ").trim().substring(0, 100).replace(/[. ]+$/, "") || "Pack";
   }
 
-  // src/utils/formatters.js
-  function formatFileSize(bytes) {
-    if (bytes === 0) return "0 Bytes";
-    if (!bytes || isNaN(bytes)) return "0 Bytes";
-    const k = 1024;
-    const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
-    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
-    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + " " + sizes[i];
-  }
-  function truncateName(name, maxLen = 35) {
-    if (!name || name.length <= maxLen) return name || "";
-    const ext = name.lastIndexOf(".");
-    const extension = ext > -1 ? name.slice(ext) : "";
-    const baseName = ext > -1 ? name.slice(0, ext) : name;
-    const truncLen = maxLen - extension.length - 3;
-    return (truncLen > 0 ? baseName.slice(0, truncLen) : baseName) + "..." + extension;
-  }
-  function getFileIcon(fileName) {
-    const name = (fileName || "").toLowerCase();
-    if (name.endsWith(".mcworld")) return "\u{1F30D}";
-    if (name.endsWith(".mcpack") || name.endsWith(".mcaddon")) return "\u{1F4E6}";
-    if (name.endsWith(".zip")) return "\u{1F5DC}\uFE0F";
-    if (name.endsWith(".tar") || name.endsWith(".gz") || name.endsWith(".tgz")) return "\u{1F4C1}";
-    return "\u{1F4C4}";
-  }
-
-  // src/ui/renderer.js
-  function updateActionsVisibility() {
-    elements.actions.style.display = state.uploadedFiles.length > 0 ? "flex" : "none";
-  }
-  function updateProgress(percentage, text) {
-    elements.progressFill.style.width = percentage + "%";
-    elements.progressText.textContent = text;
-  }
-  function calculateTotalSize() {
-    let total = 0;
-    const allPacks = [
-      ...state.processedAddons.behaviorPacks,
-      ...state.processedAddons.resourcePacks,
-      ...state.processedAddons.unknownPacks
-    ];
-    for (const pack of allPacks) {
-      for (const blob of Object.values(pack.files)) {
-        total += blob.size || 0;
-      }
+  // src/parsers/manifestValidator.js
+  function isValidVersion(version) {
+    if (Array.isArray(version)) {
+      return version.length === 3 && version.every((n) => Number.isInteger(n) && n >= 0);
     }
-    return total;
+    return typeof version === "string" && /^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$/.test(version);
   }
-  function renderFilesList() {
-    if (state.uploadedFiles.length === 0) {
-      elements.filesList.innerHTML = "";
-      return;
+  function toVersionArray(version) {
+    return Array.isArray(version) ? version : version.split(/[-+]/)[0].split(".").map(Number);
+  }
+  function validateBedrockManifest(manifest) {
+    const errors = [];
+    const warnings = [];
+    if (!manifest || typeof manifest !== "object") {
+      return { valid: false, errors: ["Manifest n\xE3o \xE9 um objeto JSON v\xE1lido."], warnings: [] };
     }
-    elements.filesList.innerHTML = state.uploadedFiles.map((file, index) => {
-      const safeName = escapeHtml(file.name);
-      const safeTruncated = escapeHtml(truncateName(file.name));
-      return `
-        <div class="file-item" role="listitem">
-            <div class="file-info">
-                <span class="file-icon" aria-hidden="true">${getFileIcon(file.name)}</span>
-                <div class="file-details">
-                    <h4 title="${safeName}">${safeTruncated}</h4>
-                    <p>${formatFileSize(file.size)}</p>
-                </div>
-            </div>
-            <button class="file-remove" data-index="${index}" aria-label="Remover ${safeName}">
-                <span aria-hidden="true">\u2715</span> Remover
-            </button>
-        </div>
-        `;
-    }).join("");
-  }
-  function showResults() {
-    elements.progressSection.style.display = "none";
-    elements.resultsSection.style.display = "block";
-    const totalBehavior = state.processedAddons.behaviorPacks.length;
-    const totalResource = state.processedAddons.resourcePacks.length;
-    const totalUnknown = state.processedAddons.unknownPacks.length;
-    const totalAddons = totalBehavior + totalResource + totalUnknown;
-    const totalSize = calculateTotalSize();
-    const corruptedCount = [
-      ...state.processedAddons.behaviorPacks,
-      ...state.processedAddons.resourcePacks,
-      ...state.processedAddons.unknownPacks
-    ].filter((p) => p.hasCorruptedManifest).length;
-    if (state.worldMode && state.worldData) {
-      elements.resultsTitle.textContent = "\u{1F30D} Mapa do Minecraft Carregado com Sucesso!";
-      elements.worldInfo.style.display = "block";
-      elements.worldName.textContent = state.worldData.name;
-      elements.worldManagement.style.display = "block";
-      elements.downloadBtnText.textContent = "\u{1F4E5} Baixar Pastas dos Addons (Pronto para Colar no seu Mundo)";
-      elements.activationTitle.textContent = "\u2699\uFE0F Escolha quais Addons devem Funcionar no seu Mundo";
-      elements.activationDescription.textContent = "\u2705 Caixinha marcada = Mod ligado e funcionando. \u274C Caixinha desmarcada = Mod desligado no mundo.";
+    if (!manifest.format_version) {
+      warnings.push('Campo "format_version" ausente (recomendado: 2).');
+    }
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!manifest.header || typeof manifest.header !== "object") {
+      errors.push('Bloco "header" ausente ou inv\xE1lido no manifest (o arquivo de registro do mod n\xE3o possui cabe\xE7alho).');
     } else {
-      elements.resultsTitle.textContent = "\u2705 Addons Identificados e Organizados!";
-      elements.worldInfo.style.display = "none";
-      elements.worldManagement.style.display = "none";
-      elements.downloadBtnText.textContent = "\u{1F4E5} Baixar Pacote Completo Organizado (.zip)";
-      elements.activationTitle.textContent = "\u2699\uFE0F Ativa\xE7\xE3o e Sele\xE7\xE3o dos Addons";
-      elements.activationDescription.textContent = "Marque quais mods voc\xEA deseja deixar ativos no jogo. Voc\xEA tamb\xE9m pode baixar qualquer mod individualmente clicando no bot\xE3o \u{1F4E5} Baixar .mcpack!";
+      const header = manifest.header;
+      if (!header.name) {
+        errors.push('Nome do pacote ("header.name") ausente (o mod est\xE1 sem nome no manifest).');
+      }
+      if (!header.uuid) {
+        errors.push('UUID do pacote ("header.uuid") ausente (o c\xF3digo de identidade do mod n\xE3o foi encontrado).');
+      } else if (!uuidRegex.test(header.uuid)) {
+        errors.push("UUID do cabe\xE7alho inv\xE1lido. O c\xF3digo de identifica\xE7\xE3o do mod deve estar no formato 8-4-4-4-12 (ex: 12345678-1234-1234-1234-123456789abc).");
+      }
+      if (!header.version) {
+        errors.push('Vers\xE3o ("header.version") ausente no manifest.');
+      } else if (!isValidVersion(header.version)) {
+        errors.push('Vers\xE3o inv\xE1lida. O Minecraft exige 3 n\xFAmeros inteiros (ex: [1, 0, 0] ou "1.0.0").');
+      }
+      if (!header.min_engine_version) {
+        warnings.push('"min_engine_version" ausente no header (indica para qual vers\xE3o do Minecraft o mod foi feito).');
+      } else if (!isValidVersion(header.min_engine_version)) {
+        warnings.push('"min_engine_version" deve ter 3 n\xFAmeros (ex: [1, 20, 0] ou "1.20.0").');
+      }
     }
-    let statsHTML = `
-        <div class="stat-card">
-            <h4>${totalAddons}</h4>
-            <p>Total de Mods</p>
-        </div>
-        <div class="stat-card">
-            <h4>${totalBehavior}</h4>
-            <p>Behavior Packs (Comportamento)</p>
-        </div>
-        <div class="stat-card">
-            <h4>${totalResource}</h4>
-            <p>Resource Packs (Texturas)</p>
-        </div>
-        <div class="stat-card">
-            <h4>${formatFileSize(totalSize)}</h4>
-            <p>Tamanho Total</p>
-        </div>
-    `;
-    if (totalUnknown > 0) {
-      statsHTML += `
-        <div class="stat-card unknown-stat">
-            <h4>${totalUnknown}</h4>
-            <p>Mods a Classificar</p>
-        </div>
-        `;
-    }
-    if (corruptedCount > 0) {
-      statsHTML += `
-        <div class="stat-card" style="border-left-color: #ff9800;">
-            <h4 style="color: #ff9800;">${corruptedCount}</h4>
-            <p>Com Erro no Manifest (Corrigidos)</p>
-        </div>
-        `;
-    }
-    elements.resultsStats.innerHTML = statsHTML;
-    renderActivationOptions();
-  }
-  function renderActivationOptions() {
-    let html = "";
-    const corruptedPacks = [
-      ...state.processedAddons.behaviorPacks,
-      ...state.processedAddons.resourcePacks,
-      ...state.processedAddons.unknownPacks
-    ].filter((p) => p.hasCorruptedManifest || !p?.manifest?.header?.uuid || !Array.isArray(p?.manifest?.header?.version));
-    const allPacks = [
-      ...state.processedAddons.behaviorPacks.map((p) => ({ ...p, _type: "behavior" })),
-      ...state.processedAddons.resourcePacks.map((p) => ({ ...p, _type: "resource" })),
-      ...state.processedAddons.unknownPacks.map((p) => ({ ...p, _type: "unknown" }))
-    ];
-    const dupGroups = {};
-    allPacks.forEach((p) => {
-      const uuid = p?.manifest?.header?.uuid || `no-uuid:${p.name}`;
-      dupGroups[uuid] = dupGroups[uuid] || [];
-      dupGroups[uuid].push(p);
-    });
-    const duplicateSets = Object.values(dupGroups).filter((arr) => arr.length > 1);
-    if (corruptedPacks.length > 0 || duplicateSets.length > 0) {
-      html += `
-        <div class="activation-alerts">
-            ${corruptedPacks.length > 0 ? `
-            <div class="alert warning">
-                <strong>\u26A0\uFE0F Aten\xE7\xE3o:</strong> ${corruptedPacks.length} mod(s) vieram com o arquivo interno (manifest) com erro de cria\xE7\xE3o.
-                <span class="hint">O instalador gerou uma corre\xE7\xE3o b\xE1sica autom\xE1tica. Se necess\xE1rio, clique em "\u270F\uFE0F Corrigir UUID/Vers\xE3o".</span>
-            </div>` : ""}
-            ${duplicateSets.length > 0 ? `
-            <div class="alert info">
-                <strong>\u2139\uFE0F Mods repetidos detectados:</strong> Encontramos ${duplicateSets.length} grupo(s) de addons repetidos (mesmo c\xF3digo ou nome). Se voc\xEA deixar dois iguais ligados, o Minecraft pode travar!
-                <button class="btn-secondary small btn-dedupe" id="btnDedupeAction">\u26A1 Resolver Autom\xE1tico: Ligar s\xF3 1 por grupo</button>
-                ${state.uiFeedback?.dedupe ? `
-                <span class="dupe-status">Aplicado: ${state.uiFeedback.dedupe.changed} c\xF3pia(s) desativada(s) em ${state.uiFeedback.dedupe.groups} grupo(s)</span>
-                ` : ""}
-            </div>` : ""}
-            ${duplicateSets.length > 0 ? `
-            <div class="dupe-resolver">
-                <div class="dupe-resolver-title">Ou escolha manualmente qual vers\xE3o voc\xEA quer manter ligada:</div>
-                ${Object.entries(dupGroups).filter(([, arr]) => arr.length > 1).map(([key, arr], idx) => {
-        const readableKey = key.startsWith("no-uuid:") ? "Sem Identificador UUID" : key;
-        let activeIdx = state.duplicateSelection && state.duplicateSelection[key] !== void 0 ? state.duplicateSelection[key] : void 0;
-        if (activeIdx === void 0) {
-          let activeCount = 0;
-          activeIdx = -1;
-          for (let i = 0; i < arr.length; i++) {
-            const p = arr[i];
-            const act = p._type === "behavior" ? state.activationState.behaviorPacks[p._id] : p._type === "resource" ? state.activationState.resourcePacks[p._id] : state.activationState.unknownPacks[p._id];
-            if (act) {
-              activeIdx = activeIdx === -1 ? i : activeIdx;
-              activeCount++;
-            }
-          }
-          if (activeCount > 1) activeIdx = -2;
+    if (!manifest.modules) {
+      errors.push('Bloco "modules" ausente (o mod precisa declarar pelo menos um m\xF3dulo de c\xF3digo ou textura).');
+    } else if (!Array.isArray(manifest.modules) || manifest.modules.length === 0) {
+      errors.push('"modules" deve ser uma lista com pelo menos 1 m\xF3dulo definido.');
+    } else {
+      manifest.modules.forEach((mod, idx) => {
+        if (!mod.type) {
+          errors.push(`M\xF3dulo ${idx + 1} sem campo "type" (o jogo n\xE3o sabe se este m\xF3dulo \xE9 de comportamento ou textura).`);
         }
-        const optionsHTML = arr.map((p, i) => {
-          const id = `dupe_${idx}_${i}`;
-          const checked = i === activeIdx ? "checked" : "";
-          const label = `${escapeHtml(p.name)}${p.fromWorld ? " \u{1F30D}" : ""}`;
-          return `<label class="dupe-option">
-                                    <input type="radio" name="dupe_grp_${idx}" id="${id}" value="${i}" ${checked}
-                                        data-group-key="${escapeHtml(key)}" data-index="${i}" class="dupe-radio-choice">
-                                    <span>${label}</span>
-                                </label>`;
-        }).join("");
-        return `<div class="dupe-group">
-                                <div class="dupe-group-header">
-                                    <span class="dupe-key">Grupo ${idx + 1}: ${escapeHtml(readableKey)}</span>
-                                    <span class="dupe-count">(${arr.length} c\xF3pias)</span>
-                                </div>
-                                <div class="dupe-options">
-                                    ${optionsHTML}
-                                    <label class="dupe-option">
-                                        <input type="radio" name="dupe_grp_${idx}" id="dupe_${idx}_none" value="__none" ${activeIdx === -1 ? "checked" : ""}
-                                            data-group-key="${escapeHtml(key)}" class="dupe-radio-none">
-                                        <span>\u274C Desligar Todos</span>
-                                    </label>
-                                    <label class="dupe-option">
-                                        <input type="radio" name="dupe_grp_${idx}" id="dupe_${idx}_both" value="__both" ${activeIdx === -2 ? "checked" : ""}
-                                            data-group-key="${escapeHtml(key)}" class="dupe-radio-both">
-                                        <span>\u26A0\uFE0F Manter Ambos (Pode dar erro no jogo)</span>
-                                    </label>
-                                </div>
-                            </div>`;
-      }).join("")}
-            </div>` : ""}
-        </div>`;
-    }
-    function renderPackGroup(typeKey, title, packs, chipClass, chipLabel) {
-      if (!packs || packs.length === 0) return "";
-      let section = `
-            <div class="pack-type-group ${typeKey === "unknown" ? "unknown-packs-group" : ""}">
-                <h4>${title}</h4>
-                ${typeKey === "unknown" ? `
-                <p class="unknown-packs-description">
-                    Estes arquivos n\xE3o possuem informa\xE7\xE3o clara se s\xE3o de textura ou de comportamento. 
-                    ${packs.some((p) => p.fromWorld) ? "Packs do mundo ser\xE3o mantidos na pasta original." : "Por favor, selecione abaixo se este mod adiciona fun\xE7\xF5es (Behavior) ou visual (Resource):"}
-                </p>` : ""}
-                <div class="packs-list">
-        `;
-      packs.forEach((pack, index) => {
-        const packDomId = `${typeKey}_${index}`;
-        const targetState = typeKey === "behavior" ? state.activationState.behaviorPacks : typeKey === "resource" ? state.activationState.resourcePacks : state.activationState.unknownPacks;
-        if (targetState[pack._id] === void 0) {
-          targetState[pack._id] = true;
+        if (!mod.uuid) {
+          warnings.push(`M\xF3dulo ${idx + 1} sem "uuid" pr\xF3prio (recomendado ter identificador \xFAnico).`);
+        } else if (!uuidRegex.test(mod.uuid)) {
+          warnings.push(`UUID do m\xF3dulo ${idx + 1} \xE9 inv\xE1lido (formato de c\xF3digo incorreto).`);
+        } else if (manifest.header?.uuid && mod.uuid.toLowerCase() === manifest.header.uuid.toLowerCase()) {
+          errors.push(`UUID do m\xF3dulo ${idx + 1} \xE9 id\xEAntico ao UUID do header (cada parte do mod precisa de um c\xF3digo diferente, sen\xE3o o jogo n\xE3o carrega!).`);
         }
-        const isChecked = targetState[pack._id];
-        const fromWorld = pack.fromWorld ? " \u{1F30D}" : typeKey === "unknown" ? " \u2753" : " \u2728";
-        const originLabel = pack.fromWorld ? typeKey === "unknown" ? "Do Mundo (pasta original)" : "J\xE1 estava no Mundo" : typeKey === "unknown" ? "Novo (selecione tipo abaixo)" : "Novo Mod Adicionado";
-        const corruptedWarning = pack.hasCorruptedManifest ? ' <span class="corrupted-badge" title="Manifest corrompido ou corrigido">\u26A0\uFE0F</span>' : "";
-        let valBadgeHTML = "";
-        let valDetailsHTML = "";
-        if (pack.validation) {
-          const hasErrors = pack.validation.errors && pack.validation.errors.length > 0;
-          const hasWarnings = pack.validation.warnings && pack.validation.warnings.length > 0;
-          if (hasErrors) {
-            valBadgeHTML = ` <span class="validation-badge val-error" title="${escapeHtml(pack.validation.errors.join("\n"))}">\u274C ${pack.validation.errors.length} erro${pack.validation.errors.length > 1 ? "s" : ""}</span>`;
-          } else if (hasWarnings) {
-            valBadgeHTML = ` <span class="validation-badge val-warning" title="${escapeHtml(pack.validation.warnings.join("\n"))}">\u26A0\uFE0F ${pack.validation.warnings.length} aviso${pack.validation.warnings.length > 1 ? "s" : ""}</span>`;
-          }
-          if (hasErrors || hasWarnings) {
-            valDetailsHTML = `
-                    <details class="validation-details ${hasErrors ? "has-errors" : ""}">
-                        <summary class="validation-summary ${hasErrors ? "has-errors" : "has-warnings"}">
-                            ${hasErrors ? `\u274C Detalhes dos erros no arquivo manifest do mod (${pack.validation.errors.length})` : `\u26A0\uFE0F Detalhes dos avisos de compatibilidade (${pack.validation.warnings.length})`}
-                        </summary>
-                        <ul class="validation-list">
-                            ${pack.validation.errors.map((err) => `<li class="val-err">${escapeHtml(err)}</li>`).join("")}
-                            ${pack.validation.warnings.map((warn) => `<li class="val-warn">${escapeHtml(warn)}</li>`).join("")}
-                        </ul>
-                    </details>
-                    `;
-          }
-        }
-        section += `
-                <div class="pack-item ${typeKey === "unknown" ? "unknown-pack" : ""} ${pack.fromWorld ? "from-world" : typeKey === "unknown" ? "needs-category" : ""} ${pack.hasCorruptedManifest ? "corrupted-manifest" : ""}">
-                    <div class="pack-main-row">
-                        <label class="pack-checkbox" for="${packDomId}">
-                            <input type="checkbox" 
-                                   id="${packDomId}" 
-                                   data-pack-id="${pack._id}"
-                                   data-pack-type="${typeKey}"
-                                   class="pack-activation-check"
-                                   ${isChecked ? "checked" : ""}>
-                            <span class="pack-name">${fromWorld} ${escapeHtml(pack.name)}${corruptedWarning} <span class="chip ${chipClass}">${chipLabel}</span>${valBadgeHTML}</span>
-                            <span class="pack-uuid">Identificador: ${escapeHtml(pack.manifest?.header?.uuid || "Sem UUID")}</span>
-                            <span class="pack-origin">${originLabel}</span>
-                        </label>
-                        <div class="pack-actions">
-                            ${(!pack.manifest?.header?.uuid || !Array.isArray(pack.manifest?.header?.version)) && (!pack.fromWorld || typeKey !== "unknown") ? `
-                            <button type="button" class="btn-inline btn-toggle-edit" data-editor-id="editor_${packDomId}" title="Editar c\xF3digo UUID ou Vers\xE3o manualmente">\u270F\uFE0F Corrigir UUID/Vers\xE3o</button>` : ""}
-                            <button type="button" class="btn-inline btn-download-pack" data-pack-id="${pack._id}" title="Baixar este mod individual em formato .mcpack (basta 1 clique para instalar no celular ou PC)">\u{1F4E5} Baixar .mcpack</button>
-                        </div>
-                    </div>
-                    ${valDetailsHTML}
-                    <div class="essentials-editor" id="editor_${packDomId}" style="display:none">
-                        <div class="editor-row">
-                            <label>UUID</label>
-                            <input type="text" id="uuid_${packDomId}" value="${escapeHtml(pack.manifest?.header?.uuid || "")}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-                        </div>
-                        <div class="editor-row">
-                            <label>Vers\xE3o</label>
-                            <input type="text" id="version_${packDomId}" value="${escapeHtml(Array.isArray(pack.manifest?.header?.version) ? pack.manifest.header.version.join(".") : "")}" placeholder="1.0.0" />
-                        </div>
-                        <button type="button" class="btn-success btn-inline btn-save-essentials" data-pack-dom-id="${packDomId}" data-pack-type="${typeKey}" data-internal-id="${pack._id}">\u{1F4BE} Salvar Corre\xE7\xE3o</button>
-                    </div>
-            `;
-        if (typeKey === "unknown" && !pack.fromWorld && pack.needsCategory) {
-          section += `
-                    <div class="category-selector">
-                        <label for="category_${packDomId}">Este mod \xE9 de Comportamento ou Textura?</label>
-                        <select id="category_${packDomId}" data-pack-index="${index}" class="select-category">
-                            <option value="">-- Clique aqui para escolher --</option>
-                            <option value="behavior">\u{1F4D8} Behavior Pack (C\xF3digo / Criaturas / Itens)</option>
-                            <option value="resource">\u{1F3A8} Resource Pack (Texturas / Visual / Sons)</option>
-                        </select>
-                    </div>
-                `;
-        }
-        section += `</div>`;
       });
-      section += `</div></div>`;
-      return section;
     }
-    html += renderPackGroup("behavior", "\u{1F4D8} Behavior Packs (Comportamento / Criaturas / Itens)", state.processedAddons.behaviorPacks, "bp", "BP (Comportamento)");
-    html += renderPackGroup("resource", "\u{1F3A8} Resource Packs (Texturas / Visual / Sons)", state.processedAddons.resourcePacks, "rp", "RP (Textura)");
-    html += renderPackGroup("unknown", "\u2753 Mods que precisam de classifica\xE7\xE3o", state.processedAddons.unknownPacks, "unk", "? (Classificar)");
-    if (html === "") {
-      html = '<p class="no-packs">Nenhum addon processado.</p>';
-    }
-    elements.packsActivation.innerHTML = html;
-  }
-
-  // src/parsers/archive.js
-  function isArchiveFile(fileName) {
-    const archiveExtensions = [".zip", ".mcpack", ".mcaddon", ".tar", ".gz", ".tgz"];
-    const lowerName = (fileName || "").toLowerCase();
-    return archiveExtensions.some((ext) => lowerName.endsWith(ext)) || lowerName.endsWith(".tar.gz");
-  }
-  function cleanupCache() {
-    const now = Date.now();
-    if (now - state._cache.lastCleanup > CONFIG.CACHE_TTL) {
-      state._cache.decompressedFiles.clear();
-      state._cache.lastCleanup = now;
-      console.log("\u{1F9F9} Cache limpo");
-    }
-  }
-  async function processTarFile(uint8Array) {
-    const zip = new JSZip();
-    try {
-      let offset = 0;
-      const decoder = new TextDecoder("utf-8");
-      let filesProcessed = 0;
-      while (offset < uint8Array.length - 512) {
-        const header = uint8Array.slice(offset, offset + 512);
-        const isEmptyBlock = header.every((byte) => byte === 0);
-        if (isEmptyBlock) {
-          const nextHeader = uint8Array.slice(offset + 512, offset + 1024);
-          if (nextHeader.every((byte) => byte === 0)) break;
-          offset += 512;
-          continue;
-        }
-        const nameBytes = header.slice(0, 100);
-        const nameEnd = nameBytes.indexOf(0);
-        let fileName = decoder.decode(nameBytes.slice(0, nameEnd > 0 ? nameEnd : 100)).trim();
-        if (!fileName) {
-          offset += 512;
-          continue;
-        }
-        const fileType = String.fromCharCode(header[156]);
-        const sizeBytes = header.slice(124, 136);
-        const sizeStr = decoder.decode(sizeBytes).trim().replace(/\0/g, "").replace(/\s/g, "");
-        let fileSize = parseInt(sizeStr, 8) || 0;
-        if (fileType === "L") {
-          offset += 512;
-          if (fileSize > 0 && offset + fileSize <= uint8Array.length) {
-            const longNameBytes = uint8Array.slice(offset, offset + fileSize);
-            fileName = decoder.decode(longNameBytes).replace(/\0/g, "").trim();
-          }
-          const padding = (512 - fileSize % 512) % 512;
-          offset += fileSize + padding;
-          continue;
-        }
-        const prefix = decoder.decode(header.slice(345, 500)).split("\0")[0].trim();
-        if (prefix) fileName = prefix + "/" + fileName;
-        offset += 512;
-        if (fileType === "5" || fileName.endsWith("/")) {
-          zip.folder(fileName.replace(/\/$/, ""));
-          filesProcessed++;
-        } else if (fileType === "0" || fileType === "\0" || fileType === "") {
-          if (fileSize > 0 && offset + fileSize <= uint8Array.length) {
-            const content = uint8Array.slice(offset, offset + fileSize);
-            zip.file(fileName, content);
-            filesProcessed++;
-          }
-        }
-        if (fileSize > 0) {
-          const padding = (512 - fileSize % 512) % 512;
-          offset += fileSize + padding;
-        }
-      }
-      return zip;
-    } catch (error) {
-      console.error("\u274C Erro ao processar TAR:", error);
-      throw error;
-    }
-  }
-  async function decompressFile(file) {
-    const fileName = file.name.toLowerCase();
-    try {
-      if (fileName.endsWith(".rar") || fileName.endsWith(".7z")) {
-        throw new Error(`Arquivos ${fileName.endsWith(".rar") ? ".rar" : ".7z"} n\xE3o s\xE3o suportados diretamente. Converta para .zip.`);
-      }
-      if (fileName.endsWith(".gz") || fileName.endsWith(".tgz")) {
-        const arrayBuffer = await file.arrayBuffer();
-        const decompressed = pako.ungzip(new Uint8Array(arrayBuffer));
-        if (fileName.endsWith(".tar.gz") || fileName.endsWith(".tgz")) {
-          return await processTarFile(decompressed);
-        } else {
-          return await JSZip.loadAsync(new Blob([decompressed]));
-        }
-      }
-      if (fileName.endsWith(".tar")) {
-        const arrayBuffer = await file.arrayBuffer();
-        return await processTarFile(new Uint8Array(arrayBuffer));
-      }
-      return await JSZip.loadAsync(file);
-    } catch (error) {
-      console.error(`Erro ao descompactar ${file.name}:`, error);
-      throw error;
-    }
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings
+    };
   }
 
   // src/parsers/manifest.js
@@ -720,18 +360,8 @@
       return (c === "x" ? r : r & 3 | 8).toString(16);
     });
   }
-  function parseManifestSafe(rawContent, fallbackName = "Addon Desconhecido", isFromWorld = false) {
-    if (!rawContent) {
-      return {
-        manifest: {
-          format_version: 2,
-          header: { name: fallbackName, uuid: generateRandomUUID(), version: [1, 0, 0] },
-          modules: [{ type: "data", uuid: generateRandomUUID(), version: [1, 0, 0] }]
-        },
-        isCorrupted: true
-      };
-    }
-    const cleanRaw = typeof rawContent === "string" ? rawContent.replace(/^[\uFEFF\uFFFE]+/, "") : "";
+  function parseManifestSafe(rawContent, fallbackName = "Addon Desconhecido") {
+    const cleanRaw = (rawContent || "").replace(/^[\uFEFF\uFFFE]+/, "");
     let cleaned = removeJsonComments(cleanRaw);
     let manifest = null;
     let isCorrupted = false;
@@ -747,217 +377,218 @@
         manifest = {
           format_version: 2,
           header: {
-            name: fallbackName + " \u26A0\uFE0F",
-            description: isFromWorld ? "Manifest corrompido - Pack do mundo" : "Manifest inv\xE1lido \u2014 placeholder gerado",
+            name: fallbackName,
+            description: "Manifest recriado automaticamente",
             uuid: essentials.uuid || generateRandomUUID(),
             version: essentials.version || [1, 0, 0],
             min_engine_version: [1, 20, 0]
           },
-          modules: essentials.modules && essentials.modules.length > 0 ? essentials.modules : [{ type: "data", uuid: generateRandomUUID(), version: [1, 0, 0] }]
+          modules: essentials.modules
         };
       }
     }
     return { manifest, isCorrupted };
   }
 
-  // src/parsers/manifestValidator.js
-  function validateBedrockManifest(manifest) {
-    const errors = [];
-    const warnings = [];
-    if (!manifest || typeof manifest !== "object") {
-      return { valid: false, errors: ["Manifest n\xE3o \xE9 um objeto JSON v\xE1lido."], warnings: [] };
+  // src/parsers/archive.js
+  function isArchiveFile(fileName) {
+    return /\.(zip|mcpack|mcaddon|tar|gz|tgz)$/i.test(fileName || "");
+  }
+  function isManifestFile(path) {
+    return /(^|\/)manifest\.json$/i.test(path);
+  }
+  function isMacJunk(path) {
+    return /(^|\/)(__MACOSX\/|\._)/.test(path);
+  }
+  function readPaxPath(bytes, decoder) {
+    let path = null;
+    let pos = 0;
+    while (pos < bytes.length) {
+      const space = bytes.indexOf(32, pos);
+      const length = parseInt(decoder.decode(bytes.subarray(pos, space)), 10);
+      if (space < 0 || !(length > 0)) break;
+      const record = decoder.decode(bytes.subarray(space + 1, pos + length - 1));
+      if (record.startsWith("path=")) path = record.slice(5);
+      pos += length;
     }
-    if (!manifest.format_version) {
-      warnings.push('Campo "format_version" ausente (recomendado: 2).');
+    return path;
+  }
+  function processTarFile(uint8Array) {
+    const zip = new JSZip();
+    const decoder = new TextDecoder("utf-8");
+    const readText = (bytes) => decoder.decode(bytes).split("\0")[0].trim();
+    let offset = 0;
+    let longName = null;
+    while (offset < uint8Array.length - 512) {
+      const header = uint8Array.subarray(offset, offset + 512);
+      offset += 512;
+      if (header.every((byte) => byte === 0)) {
+        if (uint8Array.subarray(offset, offset + 512).every((byte) => byte === 0)) break;
+        continue;
+      }
+      const fileType = String.fromCharCode(header[156]);
+      const fileSize = parseInt(readText(header.subarray(124, 136)), 8) || 0;
+      if (offset + fileSize > uint8Array.length) {
+        throw new Error("Arquivo TAR incompleto");
+      }
+      const content = uint8Array.subarray(offset, offset + fileSize);
+      offset += Math.ceil(fileSize / 512) * 512;
+      if (fileType === "L") {
+        longName = readText(content);
+        continue;
+      }
+      if (fileType === "x") {
+        longName = readPaxPath(content, decoder) ?? longName;
+        continue;
+      }
+      if (fileType === "g") continue;
+      const prefix = readText(header.subarray(345, 500));
+      const shortName = readText(header.subarray(0, 100));
+      const fileName = longName ?? (prefix ? `${prefix}/${shortName}` : shortName);
+      longName = null;
+      if (!fileName || fileName.split("/").includes("..")) continue;
+      const isFile = fileType === "0" || fileType === "\0";
+      if (isFile && !fileName.endsWith("/")) {
+        zip.file(fileName, content);
+      }
     }
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!manifest.header || typeof manifest.header !== "object") {
-      errors.push('Bloco "header" ausente ou inv\xE1lido no manifest (o arquivo de registro do mod n\xE3o possui cabe\xE7alho).');
-    } else {
-      const header = manifest.header;
-      if (!header.name) {
-        errors.push('Nome do pacote ("header.name") ausente (o mod est\xE1 sem nome no manifest).');
-      }
-      if (!header.uuid) {
-        errors.push('UUID do pacote ("header.uuid") ausente (o c\xF3digo de identidade do mod n\xE3o foi encontrado).');
-      } else if (!uuidRegex.test(header.uuid)) {
-        errors.push("UUID do cabe\xE7alho inv\xE1lido. O c\xF3digo de identifica\xE7\xE3o do mod deve estar no formato 8-4-4-4-12 (ex: 12345678-1234-1234-1234-123456789abc).");
-      }
-      if (!header.version) {
-        errors.push('Vers\xE3o ("header.version") ausente no manifest.');
-      } else if (!Array.isArray(header.version) || header.version.length !== 3 || header.version.some((n) => typeof n !== "number" || isNaN(n) || n < 0)) {
-        errors.push("Vers\xE3o inv\xE1lida. O Minecraft exige que a vers\xE3o seja uma lista com 3 n\xFAmeros inteiros [ex: 1, 0, 0].");
-      }
-      if (!header.min_engine_version) {
-        warnings.push('"min_engine_version" ausente no header (indica para qual vers\xE3o do Minecraft o mod foi feito).');
-      } else if (!Array.isArray(header.min_engine_version) || header.min_engine_version.length !== 3) {
-        warnings.push('"min_engine_version" deve ser uma lista com 3 n\xFAmeros [ex: 1, 20, 0].');
-      }
+    return zip;
+  }
+  async function gunzip(file) {
+    const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async function decompressFile(file) {
+    const fileName = file.name.toLowerCase();
+    if (fileName.endsWith(".rar") || fileName.endsWith(".7z")) {
+      throw new Error("arquivos .rar e .7z n\xE3o s\xE3o suportados, converta para .zip");
     }
-    if (!manifest.modules) {
-      errors.push('Bloco "modules" ausente (o mod precisa declarar pelo menos um m\xF3dulo de c\xF3digo ou textura).');
-    } else if (!Array.isArray(manifest.modules) || manifest.modules.length === 0) {
-      errors.push('"modules" deve ser uma lista com pelo menos 1 m\xF3dulo definido.');
-    } else {
-      manifest.modules.forEach((mod, idx) => {
-        if (!mod.type) {
-          errors.push(`M\xF3dulo ${idx + 1} sem campo "type" (o jogo n\xE3o sabe se este m\xF3dulo \xE9 de comportamento ou textura).`);
-        }
-        if (!mod.uuid) {
-          warnings.push(`M\xF3dulo ${idx + 1} sem "uuid" pr\xF3prio (recomendado ter identificador \xFAnico).`);
-        } else if (!uuidRegex.test(mod.uuid)) {
-          warnings.push(`UUID do m\xF3dulo ${idx + 1} \xE9 inv\xE1lido (formato de c\xF3digo incorreto).`);
-        } else if (manifest.header?.uuid && mod.uuid.toLowerCase() === manifest.header.uuid.toLowerCase()) {
-          errors.push(`UUID do m\xF3dulo ${idx + 1} \xE9 id\xEAntico ao UUID do header (cada parte do mod precisa de um c\xF3digo diferente, sen\xE3o o jogo n\xE3o carrega!).`);
-        }
-      });
+    try {
+      if (/\.(tar\.gz|tgz)$/.test(fileName)) return processTarFile(await gunzip(file));
+      if (fileName.endsWith(".gz")) return await JSZip.loadAsync(await gunzip(file));
+      if (fileName.endsWith(".tar")) return processTarFile(new Uint8Array(await file.arrayBuffer()));
+      return await JSZip.loadAsync(file);
+    } catch (error) {
+      console.error(`Erro ao descompactar ${file.name}:`, error);
+      const reason = /encrypted/i.test(error.message) ? "arquivo protegido por senha" : "arquivo corrompido ou em formato inv\xE1lido";
+      throw new Error(reason, { cause: error });
     }
-    return {
-      valid: errors.length === 0,
-      errors,
-      warnings
-    };
   }
 
   // src/services/packService.js
-  async function extractPackFromZip(zip, manifestPath, options = {}) {
-    const {
-      suggestedPackType = null,
-      isFromWorld = false,
-      fromNestedZip = false,
-      originalPath = "",
-      fileName = ""
-    } = options;
-    const manifestEntry = zip.file(manifestPath);
-    if (!manifestEntry) return null;
-    const rawContent = await manifestEntry.async("string");
-    const folderParts = manifestPath.split("/").filter(Boolean);
-    const folderName = folderParts.length > 1 ? folderParts[folderParts.length - 2] : fileName.replace(/\.[^.]+$/, "") || "Addon";
-    const { manifest, isCorrupted } = parseManifestSafe(rawContent, folderName, isFromWorld);
-    const addonName = manifest.header?.name || folderName || "Unknown";
-    let packType = detectPackType(manifest) || suggestedPackType;
-    if (!packType || packType !== "behavior" && packType !== "resource") {
-      packType = "unknown";
-    }
-    const addonRootPath = manifestPath.substring(0, manifestPath.lastIndexOf("/") + 1);
-    const addonFiles = {};
-    const promises = [];
-    zip.forEach((relativePath, zipEntry) => {
-      if (!zipEntry.dir) {
-        let relativePathInAddon = null;
-        if (addonRootPath && relativePath.startsWith(addonRootPath)) {
-          relativePathInAddon = relativePath.substring(addonRootPath.length);
-        } else if (!addonRootPath) {
-          relativePathInAddon = relativePath;
-        }
-        if (relativePathInAddon !== null) {
-          promises.push(
-            zipEntry.async("blob").then((blob) => {
-              addonFiles[relativePathInAddon] = blob;
-            })
-          );
-        }
-      }
+  var dirName = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+  var baseName = (path) => path.split("/").pop();
+  var typeFromFolder = (path) => path.match(/(?:^|\/)(behavior|resource)_packs\//)?.[1];
+  var normalizeId = (id) => String(id || "").toLowerCase();
+  var packId = (pack) => normalizeId(pack.manifest?.header?.uuid);
+  function addMissingModule(pack) {
+    if (!pack.hasCorruptedManifest || pack.type === "unknown" || pack.manifest.modules.length > 0) return;
+    pack.manifest.modules.push({
+      type: pack.type === "resource" ? "resources" : "data",
+      uuid: generateRandomUUID(),
+      version: [1, 0, 0]
     });
-    await Promise.all(promises);
-    const pathLooksWorld = /(^|\/)behavior_packs\//.test(manifestPath) || /(^|\/)resource_packs\//.test(manifestPath);
-    const isWorldPack = isFromWorld || state.worldMode && pathLooksWorld;
-    const validation = validateBedrockManifest(manifest);
-    const addonData = {
-      _id: generatePackId(),
-      name: addonName,
-      files: addonFiles,
-      manifest,
-      validation,
-      originalPath: originalPath || addonRootPath,
-      needsCategory: packType === "unknown" && !isWorldPack,
-      fromWorld: isWorldPack,
-      fromNestedZip,
-      hasCorruptedManifest: isCorrupted || Boolean(manifest.header?.description?.includes("Manifest corrompido"))
-    };
-    if (packType === "behavior") {
-      state.processedAddons.behaviorPacks.push(addonData);
-      state.activationState.behaviorPacks[addonData._id] = true;
-    } else if (packType === "resource") {
-      state.processedAddons.resourcePacks.push(addonData);
-      state.activationState.resourcePacks[addonData._id] = true;
-    } else {
-      state.processedAddons.unknownPacks.push(addonData);
-      state.activationState.unknownPacks[addonData._id] = true;
-    }
-    return addonData;
   }
-  async function processAddonFile(file) {
+  async function readPackName(zip, rootPath, manifest, fallbackName) {
+    const name = manifest.header?.name;
+    if (name !== "pack.name") return String(name || fallbackName);
+    const lang = await zip.file(`${rootPath}texts/en_US.lang`)?.async("string");
+    return lang?.match(/^\uFEFF?pack\.name=([^\t\r\n]+)/m)?.[1].trim() || fallbackName;
+  }
+  async function extractPackFromZip(zip, manifestPath, options = {}) {
+    const { suggestedType, fromWorld = false, fromNestedZip = false, fileName = "" } = options;
+    const rootPath = dirName(manifestPath);
+    const folderName = baseName(rootPath.slice(0, -1)) || fileName.replace(/\.[^.]+$/, "") || "Addon";
+    const rawContent = await zip.file(manifestPath).async("string");
+    const { manifest, isCorrupted } = parseManifestSafe(rawContent, folderName);
+    const files = {};
+    await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir && entry.name.startsWith(rootPath) && entry.name !== manifestPath).map(async (entry) => {
+      files[entry.name.slice(rootPath.length)] = await entry.async("blob");
+    }));
+    const pack = {
+      _id: generatePackId(),
+      type: detectPackType(manifest) || typeFromFolder(manifestPath) || suggestedType || "unknown",
+      active: true,
+      name: await readPackName(zip, rootPath, manifest, folderName),
+      files,
+      manifest,
+      originalPath: fromWorld && !fromNestedZip ? rootPath : "",
+      fromWorld,
+      hasCorruptedManifest: isCorrupted
+    };
+    addMissingModule(pack);
+    pack.validation = validateBedrockManifest(manifest);
+    state.packs.push(pack);
+    return pack;
+  }
+  async function extractAllPacks(zip, paths, options = {}) {
+    const manifests = paths.filter(isManifestFile);
+    const archives = paths.filter(isArchiveFile);
+    const packRoots = manifests.map(dirName);
+    for (const path of archives) {
+      try {
+        const file = new File([await zip.file(path).async("blob")], baseName(path));
+        await processAddonFile(file, {
+          ...options,
+          fromNestedZip: true,
+          suggestedType: typeFromFolder(path) || options.suggestedType,
+          // Um zip dentro da pasta de um pack pode ser só um anexo dele
+          optional: packRoots.some((root) => path.startsWith(root))
+        });
+      } catch (error) {
+        console.error(`Erro ao ler ${path}:`, error);
+        state.skipped.push({ name: path, reason: "arquivo corrompido" });
+      }
+    }
+    for (const path of manifests) {
+      try {
+        await extractPackFromZip(zip, path, options);
+      } catch (error) {
+        console.error(`Erro ao extrair ${path}:`, error);
+        state.skipped.push({ name: path, reason: "n\xE3o foi poss\xEDvel ler este mod" });
+      }
+    }
+    return [...manifests, ...archives];
+  }
+  async function processAddonFile(file, options = {}) {
     try {
       const zip = await decompressFile(file);
-      const fileCount = Object.keys(zip.files).length;
-      if (fileCount === 0) {
-        console.warn(`Arquivo ${file.name} parece estar vazio`);
-        return;
-      }
-      const nestedArchives = [];
-      const manifestFiles = [];
-      zip.forEach((relativePath, zipEntry) => {
-        if (!zipEntry.dir) {
-          if (isArchiveFile(zipEntry.name)) {
-            nestedArchives.push({ path: relativePath, entry: zipEntry });
-          } else if (zipEntry.name.toLowerCase().endsWith("manifest.json")) {
-            manifestFiles.push({ path: relativePath, entry: zipEntry });
-          }
-        }
-      });
-      if (nestedArchives.length > 0) {
-        for (const nested of nestedArchives) {
-          try {
-            const nestedBlob = await nested.entry.async("blob");
-            const nestedFileName = nested.path.split("/").pop();
-            const nestedFile = new File([nestedBlob], nestedFileName, { type: "application/zip" });
-            await processAddonFile(nestedFile);
-          } catch (err) {
-            console.error(`Erro ao processar nested ${nested.path}:`, err);
-          }
-        }
-      }
-      if (manifestFiles.length > 0) {
-        for (const mf of manifestFiles) {
-          await extractPackFromZip(zip, mf.path, { fileName: file.name });
-        }
-      }
-    } catch (err) {
-      console.error(`Erro ao processar addon ${file.name}:`, err);
-      showToast(`Erro ao processar ${file.name}: ${err.message}`, "error");
+      const paths = Object.keys(zip.files).filter((p) => !zip.files[p].dir && !isMacJunk(p));
+      const sources = await extractAllPacks(zip, paths, { ...options, fileName: file.name });
+      if (sources.length === 0) throw new Error("nenhum manifest.json encontrado");
+    } catch (error) {
+      console.error(`Erro ao processar addon ${file.name}:`, error);
+      if (!options.optional) state.skipped.push({ name: file.name, reason: error.message });
     }
   }
-  function togglePackActivation(packId, packType, checked) {
-    if (packType === "behavior") {
-      state.activationState.behaviorPacks[packId] = checked;
-    } else if (packType === "resource") {
-      state.activationState.resourcePacks[packId] = checked;
-    } else if (packType === "unknown") {
-      state.activationState.unknownPacks[packId] = checked;
-    }
+  var findPack = (id) => state.packs.find((p) => p._id === id);
+  function togglePackActivation(id, checked) {
+    const pack = findPack(id);
+    if (pack) pack.active = checked;
   }
-  function saveEditEssentials(packId, packType, packInternalId, uuid, versionStr) {
+  function setAllPacksActive(active) {
+    state.packs.forEach((pack) => {
+      pack.active = active;
+    });
+  }
+  function saveEditEssentials(id, uuid, versionStr) {
     const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuidRe.test(uuid)) {
       showToast("UUID inv\xE1lido. Use o formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", "error");
       return false;
     }
-    const verParts = (versionStr || "").split(".").map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
-    if (verParts.length !== 3) {
+    if (!isValidVersion(versionStr)) {
       showToast("Vers\xE3o inv\xE1lida. Use o formato major.minor.patch (ex: 1.0.0)", "error");
       return false;
     }
-    const list = packType === "behavior" ? state.processedAddons.behaviorPacks : packType === "resource" ? state.processedAddons.resourcePacks : state.processedAddons.unknownPacks;
-    const pack = list.find((p) => p._id === packInternalId);
+    const pack = findPack(id);
     if (!pack) {
       showToast("Pack n\xE3o encontrado.", "error");
       return false;
     }
-    pack.manifest = pack.manifest || { header: {} };
     pack.manifest.header = pack.manifest.header || {};
     pack.manifest.header.uuid = uuid;
-    pack.manifest.header.version = verParts;
+    pack.manifest.header.version = pack.manifest.format_version >= 3 ? versionStr : toVersionArray(versionStr);
     pack.validation = validateBedrockManifest(pack.manifest);
     if (pack.validation.valid) {
       pack.hasCorruptedManifest = false;
@@ -965,403 +596,395 @@
     showToast("Manifest atualizado com sucesso!", "success");
     return true;
   }
-  function dedupeActivation() {
-    const all = [
-      ...state.processedAddons.behaviorPacks.map((p) => ({ ...p, _t: "behavior" })),
-      ...state.processedAddons.resourcePacks.map((p) => ({ ...p, _t: "resource" })),
-      ...state.processedAddons.unknownPacks.map((p) => ({ ...p, _t: "unknown" }))
-    ];
-    const groups = {};
-    all.forEach((p) => {
-      const key = p?.manifest?.header?.uuid || `no-uuid:${p.name}`;
-      groups[key] = groups[key] || [];
-      groups[key].push(p);
-    });
-    let changed = 0;
-    let groupsCount = 0;
-    Object.values(groups).forEach((items) => {
-      if (items.length > 1) {
-        groupsCount++;
-        items.forEach((p, idx) => {
-          const target = p._t === "behavior" ? state.activationState.behaviorPacks : p._t === "resource" ? state.activationState.resourcePacks : state.activationState.unknownPacks;
-          const id = p._id;
-          if (idx === 0) {
-            target[id] = true;
-          } else {
-            if (target[id] !== false) changed++;
-            target[id] = false;
-          }
-        });
-      }
-    });
-    state.uiFeedback = state.uiFeedback || {};
-    state.uiFeedback.dedupe = { changed, groups: groupsCount, ts: Date.now() };
+  function categorizeUnknownPack(id, type) {
+    const pack = findPack(id);
+    if (!pack || !type) return;
+    pack.type = type;
+    pack.originalPath = "";
+    addMissingModule(pack);
+    pack.validation = validateBedrockManifest(pack.manifest);
   }
-  function resolveDuplicateChoiceByIndex(groupKey, indexInGroup) {
-    const all = [
-      ...state.processedAddons.behaviorPacks.map((p) => ({ ...p, _t: "behavior" })),
-      ...state.processedAddons.resourcePacks.map((p) => ({ ...p, _t: "resource" })),
-      ...state.processedAddons.unknownPacks.map((p) => ({ ...p, _t: "unknown" }))
-    ];
-    const matches = all.filter((p) => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    if (matches.length === 0) return;
-    const idx = parseInt(indexInGroup, 10);
-    if (isNaN(idx) || idx < 0 || idx >= matches.length) return;
-    state.duplicateSelection[groupKey] = idx;
-    matches.forEach((p, i) => {
-      const target = p._t === "behavior" ? state.activationState.behaviorPacks : p._t === "resource" ? state.activationState.resourcePacks : state.activationState.unknownPacks;
-      target[p._id] = i === idx;
-    });
-  }
-  function resolveDuplicateNone(groupKey) {
-    const all = [
-      ...state.processedAddons.behaviorPacks.map((p) => ({ ...p, _t: "behavior" })),
-      ...state.processedAddons.resourcePacks.map((p) => ({ ...p, _t: "resource" })),
-      ...state.processedAddons.unknownPacks.map((p) => ({ ...p, _t: "unknown" }))
-    ];
-    const matches = all.filter((p) => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    state.duplicateSelection[groupKey] = -1;
-    matches.forEach((p) => {
-      const target = p._t === "behavior" ? state.activationState.behaviorPacks : p._t === "resource" ? state.activationState.resourcePacks : state.activationState.unknownPacks;
-      target[p._id] = false;
-    });
-  }
-  function resolveDuplicateBoth(groupKey) {
-    const all = [
-      ...state.processedAddons.behaviorPacks.map((p) => ({ ...p, _t: "behavior" })),
-      ...state.processedAddons.resourcePacks.map((p) => ({ ...p, _t: "resource" })),
-      ...state.processedAddons.unknownPacks.map((p) => ({ ...p, _t: "unknown" }))
-    ];
-    const matches = all.filter((p) => (p?.manifest?.header?.uuid || `no-uuid:${p.name}`) === groupKey);
-    state.duplicateSelection[groupKey] = -2;
-    matches.forEach((p) => {
-      const target = p._t === "behavior" ? state.activationState.behaviorPacks : p._t === "resource" ? state.activationState.resourcePacks : state.activationState.unknownPacks;
-      target[p._id] = true;
-    });
-  }
-  function categorizeUnknownPack(packIndex, newCategory) {
-    if (!newCategory || packIndex === void 0) return;
-    const pack = state.processedAddons.unknownPacks[packIndex];
-    if (!pack) return;
-    delete pack.needsCategory;
-    if (newCategory === "behavior") {
-      state.processedAddons.behaviorPacks.push(pack);
-      state.activationState.behaviorPacks[pack._id] = true;
-    } else if (newCategory === "resource") {
-      state.processedAddons.resourcePacks.push(pack);
-      state.activationState.resourcePacks[pack._id] = true;
+  function getDuplicateGroups() {
+    const groups = /* @__PURE__ */ new Map();
+    for (const pack of state.packs) {
+      const key = packId(pack) || `no-uuid:${pack.name}`;
+      groups.set(key, [...groups.get(key) || [], pack]);
     }
-    state.processedAddons.unknownPacks.splice(packIndex, 1);
-    delete state.activationState.unknownPacks[pack._id];
+    return [...groups].filter(([, packs]) => packs.length > 1);
   }
-  function selectAllPacks() {
-    Object.keys(state.activationState.behaviorPacks).forEach((id) => {
-      state.activationState.behaviorPacks[id] = true;
-    });
-    Object.keys(state.activationState.resourcePacks).forEach((id) => {
-      state.activationState.resourcePacks[id] = true;
-    });
-    Object.keys(state.activationState.unknownPacks).forEach((id) => {
-      state.activationState.unknownPacks[id] = true;
+  function chooseDuplicate(groupKey, choice) {
+    const group = getDuplicateGroups().find(([key]) => key === groupKey);
+    group?.[1].forEach((pack, i) => {
+      pack.active = choice === "all" || String(i) === choice;
     });
   }
-  function deselectAllPacks() {
-    Object.keys(state.activationState.behaviorPacks).forEach((id) => {
-      state.activationState.behaviorPacks[id] = false;
-    });
-    Object.keys(state.activationState.resourcePacks).forEach((id) => {
-      state.activationState.resourcePacks[id] = false;
-    });
-    Object.keys(state.activationState.unknownPacks).forEach((id) => {
-      state.activationState.unknownPacks[id] = false;
-    });
+  function dedupeActivation() {
+    const groups = getDuplicateGroups();
+    const wasActive = new Set(state.packs.filter((p) => p.active));
+    groups.forEach(([key]) => chooseDuplicate(key, "0"));
+    state.dedupe = {
+      changed: [...wasActive].filter((p) => !p.active).length,
+      groups: groups.length
+    };
   }
-  function generateBehaviorPacksActivation() {
-    const activePacks = [];
-    state.processedAddons.behaviorPacks.forEach((pack) => {
-      if (state.activationState.behaviorPacks[pack._id]) {
-        const uuid = pack?.manifest?.header?.uuid;
-        const version = pack?.manifest?.header?.version;
-        if (uuid && Array.isArray(version) && version.length === 3) {
-          activePacks.push({ pack_id: uuid, version });
-        }
-      }
-    });
-    return activePacks;
+  var packsForEntry = (entry, type) => state.packs.filter((p) => p.type === type && packId(p) && packId(p) === normalizeId(entry?.pack_id));
+  var sameVersion = (a, b) => isValidVersion(a) && isValidVersion(b) && String(toVersionArray(a)) === String(toVersionArray(b));
+  function findPackForEntry(entry, type) {
+    const packs = packsForEntry(entry, type);
+    return packs.find((p) => sameVersion(p.manifest.header.version, entry.version)) || packs[0];
   }
-  function generateResourcePacksActivation() {
-    const activePacks = [];
-    state.processedAddons.resourcePacks.forEach((pack) => {
-      if (state.activationState.resourcePacks[pack._id]) {
-        const uuid = pack?.manifest?.header?.uuid;
-        const version = pack?.manifest?.header?.version;
-        if (uuid && Array.isArray(version) && version.length === 3) {
-          activePacks.push({ pack_id: uuid, version });
-        }
-      }
-    });
-    return activePacks;
+  function getExternalEntries(type) {
+    return (state.worldData?.activation[type] || []).filter((entry) => packsForEntry(entry, type).length === 0);
+  }
+  function buildActivationList(type) {
+    const pending = new Set(state.packs.filter((p) => p.type === type && p.active && packId(p) && isValidVersion(p.manifest.header.version)));
+    const external = new Set(getExternalEntries(type));
+    const list = [];
+    const add = (pack, entry) => {
+      const { uuid, version } = pack.manifest.header;
+      const keepVersion = sameVersion(entry?.version, version);
+      list.push({ ...entry, pack_id: uuid, version: keepVersion ? entry.version : toVersionArray(version) });
+      pending.delete(pack);
+    };
+    for (const entry of state.worldData?.activation[type] || []) {
+      if (external.has(entry)) list.push(entry);
+      else packsForEntry(entry, type).filter((p) => pending.has(p)).forEach((p) => add(p, entry));
+    }
+    pending.forEach((pack) => add(pack));
+    return list;
   }
   function formatPacksJson(packs) {
     if (!packs || packs.length === 0) return "[\n	\n]";
     return JSON.stringify(packs, null, "	");
   }
 
+  // src/ui/renderer.js
+  var plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  var pixelIcon = (name) => `<svg class="px" aria-hidden="true"><use href="#px-${name}"/></svg>`;
+  function updateActionsVisibility() {
+    elements.actions.style.display = state.uploadedFiles.length > 0 ? "flex" : "none";
+  }
+  function updateProgress(percentage, text) {
+    elements.progressFill.style.width = percentage + "%";
+    elements.progressText.textContent = text;
+  }
+  function calculateTotalSize() {
+    let total = 0;
+    for (const pack of state.packs) {
+      for (const blob of Object.values(pack.files)) {
+        total += blob.size || 0;
+      }
+    }
+    return total;
+  }
+  function renderCraftGrid() {
+    elements.craftGrid.innerHTML = Array.from({ length: 9 }, (_, i) => {
+      const file = state.uploadedFiles[i];
+      return `<span class="slot">${file ? pixelIcon(getFileKind(file.name)) : ""}</span>`;
+    }).join("");
+  }
+  function renderFilesList() {
+    renderCraftGrid();
+    elements.filesList.innerHTML = state.uploadedFiles.map((file, index) => {
+      const safeName = escapeHtml(file.name);
+      return `
+        <div class="file-item" role="listitem">
+            <span class="slot">${pixelIcon(getFileKind(file.name))}</span>
+            <span class="file-name" title="${safeName}">${escapeHtml(truncateName(file.name))}</span>
+            <span class="file-size">${formatFileSize(file.size)}</span>
+            <button class="btn btn-small file-remove" data-index="${index}" aria-label="Remover ${safeName}">Remover</button>
+        </div>`;
+    }).join("");
+  }
+  function showResults() {
+    elements.progressSection.style.display = "none";
+    elements.resultsSection.style.display = "block";
+    const total = state.packs.length;
+    const isWorld = Boolean(state.worldData);
+    elements.resultsTitle.textContent = total === 0 ? "Nenhum addon encontrado" : isWorld ? "Mapa carregado" : "Addons organizados";
+    elements.worldInfo.style.display = isWorld ? "block" : "none";
+    elements.worldManagement.style.display = isWorld ? "block" : "none";
+    elements.worldName.textContent = state.worldData?.name || "";
+    elements.activationTitle.textContent = isWorld ? "Escolha o que fica ligado neste mapa" : "Escolha o que fica ligado";
+    const countType = (type) => state.packs.filter((p) => p.type === type).length;
+    const unknown = countType("unknown");
+    elements.resultsStats.textContent = total === 0 ? "Os arquivos enviados n\xE3o t\xEAm nenhum mod que a ferramenta consiga ler." : `${plural(total, "pack", "packs")} (${formatFileSize(calculateTotalSize())}): ${countType("behavior")} de comportamento e ${countType("resource")} de texturas` + (unknown > 0 ? `, ${unknown} para classificar.` : ".");
+    renderActivationOptions();
+  }
+  function packVersion(pack) {
+    const version = pack.manifest.header?.version;
+    return isValidVersion(version) ? toVersionArray(version).join(".") : "";
+  }
+  var needsFix = (pack) => !pack.manifest.header?.uuid || !isValidVersion(pack.manifest.header.version);
+  function renderAlerts(duplicates) {
+    const alerts = [];
+    if (state.skipped.length > 0) {
+      alerts.push(`
+            <div class="alert warning" role="alert">
+                <strong>Confira antes de baixar (${state.skipped.length})</strong>
+                <ul>${state.skipped.map((s) => `<li>${escapeHtml(s.name)}: ${escapeHtml(s.reason)}</li>`).join("")}</ul>
+                <p>Mods que n\xE3o puderam ser lidos n\xE3o entram no download. Guarde uma c\xF3pia deles antes de apagar as pastas antigas.</p>
+            </div>`);
+    }
+    const external = getExternalEntries("behavior").length + getExternalEntries("resource").length;
+    if (external > 0) {
+      alerts.push(`
+            <div class="alert">
+                <strong>${plural(external, "mod ligado neste mapa n\xE3o veio", "mods ligados neste mapa n\xE3o vieram")} no arquivo</strong>
+                <p>Eles continuam na lista de ativa\xE7\xE3o, porque podem estar instalados fora da pasta do mundo.</p>
+            </div>`);
+    }
+    const corrupted = state.packs.filter((p) => p.hasCorruptedManifest || needsFix(p)).length;
+    if (corrupted > 0) {
+      alerts.push(`
+            <div class="alert warning">
+                <strong>${plural(corrupted, "mod veio", "mods vieram")} com erro no manifest</strong>
+                <p>Quando d\xE1 para recriar o arquivo, a corre\xE7\xE3o j\xE1 vai no pacote. Se o bot\xE3o "Corrigir UUID/Vers\xE3o" aparecer em um mod, preencha os dados que faltam.</p>
+            </div>`);
+    }
+    if (duplicates.length > 0) {
+      alerts.push(`
+            <div class="alert warning">
+                <strong>H\xE1 mods repetidos</strong>
+                <p>Dois mods iguais ligados ao mesmo tempo podem travar o jogo. Escolha qual fica em cada grupo, ou deixe a ferramenta ligar s\xF3 o primeiro.</p>
+                <button class="btn btn-small" id="btnDedupeAction">Ligar s\xF3 um por grupo</button>
+                ${state.dedupe ? `<span class="dupe-status">${plural(state.dedupe.changed, "c\xF3pia desligada", "c\xF3pias desligadas")}</span>` : ""}
+                ${duplicates.map(renderDuplicateGroup).join("")}
+            </div>`);
+    }
+    return alerts.join("");
+  }
+  function describeCopy(pack, index) {
+    const version = packVersion(pack);
+    return [`c\xF3pia ${index + 1}`, version && `vers\xE3o ${version}`, pack.fromWorld && "j\xE1 no mapa"].filter(Boolean).join(", ");
+  }
+  function renderDuplicateGroup([key, packs], groupIndex) {
+    const activeCount = packs.filter((p) => p.active).length;
+    const selected = activeCount > 1 ? "all" : activeCount === 0 ? "none" : String(packs.findIndex((p) => p.active));
+    const option = (value, label) => `
+        <label class="dupe-option">
+            <input type="radio" name="dupe_grp_${groupIndex}" value="${value}" ${value === selected ? "checked" : ""} data-group-key="${escapeHtml(key)}" class="dupe-radio">
+            <span>${label}</span>
+        </label>`;
+    return `
+        <fieldset class="dupe-group">
+            <legend>${escapeHtml(packs[0].name)}, ${packs.length} c\xF3pias</legend>
+            ${packs.map((p, i) => option(String(i), `${escapeHtml(p.name)} (${describeCopy(p, i)})`)).join("")}
+            ${option("none", "Nenhuma")}
+            ${option("all", "Todas, mesmo com risco de erro")}
+        </fieldset>`;
+  }
+  function renderValidation({ errors, warnings }) {
+    if (errors.length + warnings.length === 0) return "";
+    const parts = [];
+    if (errors.length > 0) parts.push(plural(errors.length, "erro", "erros"));
+    if (warnings.length > 0) parts.push(plural(warnings.length, "aviso", "avisos"));
+    return `
+        <details class="validation ${errors.length > 0 ? "has-errors" : ""}">
+            <summary>${parts.join(" e ")} no manifest</summary>
+            <ul>${[...errors, ...warnings].map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ul>
+        </details>`;
+  }
+  function renderPack(pack) {
+    const id = pack._id;
+    const header = pack.manifest.header;
+    const version = packVersion(pack);
+    const details = [
+      pack.fromWorld ? "J\xE1 estava no mapa" : "Novo",
+      version && `vers\xE3o ${version}`,
+      pack.hasCorruptedManifest && "manifest recriado"
+    ].filter(Boolean).join(", ");
+    return `
+        <div class="pack-item">
+            <div class="pack-main-row">
+                <label class="pack-checkbox" for="${id}">
+                    <input type="checkbox" id="${id}" data-pack-id="${id}" class="pack-activation-check" ${pack.active ? "checked" : ""}>
+                    <span class="pack-name">${escapeHtml(pack.name)}</span>
+                    <span class="pack-details">${details}</span>
+                    <span class="pack-uuid">${escapeHtml(header?.uuid || "Sem UUID")}</span>
+                </label>
+                <div class="pack-actions">
+                    ${needsFix(pack) ? `<button type="button" class="btn btn-small btn-toggle-edit" data-editor-id="editor_${id}">Corrigir UUID/Vers\xE3o</button>` : ""}
+                    <button type="button" class="btn btn-small btn-download-pack" data-pack-id="${id}" aria-label="Baixar ${escapeHtml(pack.name)} em .mcpack">Baixar .mcpack</button>
+                </div>
+            </div>
+            ${pack.type === "unknown" ? `
+            <div class="category-selector">
+                <label for="category_${id}">O que este mod faz?</label>
+                <select id="category_${id}" data-pack-id="${id}" class="select-category">
+                    <option value="">Escolha o tipo</option>
+                    <option value="behavior">Muda o comportamento: itens, criaturas, fun\xE7\xF5es</option>
+                    <option value="resource">Muda o visual: texturas, modelos, sons</option>
+                </select>
+            </div>` : ""}
+            ${renderValidation(pack.validation)}
+            <div class="essentials-editor" id="editor_${id}" style="display:none">
+                <label for="uuid_${id}">UUID</label>
+                <input type="text" id="uuid_${id}" value="${escapeHtml(header?.uuid || "")}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
+                <label for="version_${id}">Vers\xE3o</label>
+                <input type="text" id="version_${id}" value="${version}" placeholder="1.0.0">
+                <button type="button" class="btn btn-small btn-save-essentials" data-pack-id="${id}">Salvar corre\xE7\xE3o</button>
+            </div>
+        </div>`;
+  }
+  function renderPackGroup(type, title) {
+    const packs = state.packs.filter((p) => p.type === type);
+    if (packs.length === 0) return "";
+    return `
+        <section class="pack-group is-${type}">
+            <h4>${title}</h4>
+            ${packs.map(renderPack).join("")}
+        </section>`;
+  }
+  function renderActivationOptions() {
+    elements.packsActivation.innerHTML = renderAlerts(getDuplicateGroups()) + renderPackGroup("unknown", "Para classificar") + renderPackGroup("behavior", "Behavior Packs: o que os mods fazem") + renderPackGroup("resource", "Resource Packs: texturas e sons");
+  }
+
   // src/services/worldService.js
+  var WORLD_FILE = /(^|\/)(level\.dat|world_(behavior|resource)_packs\.json|db\/(current|manifest-\d+))$/i;
+  var PACK_FOLDER = /^(?:.*?\/)?(?:behavior|resource|unknown)_packs\/[^/]+\//;
   async function checkIfIsWorld(file) {
     try {
       const zip = await decompressFile(file);
-      let hasWorldIndicators = false;
-      zip.forEach((relativePath) => {
-        const path = relativePath.toLowerCase();
-        if (path.endsWith("level.dat") || path.includes("world_behavior_packs.json") || path.includes("world_resource_packs.json") || path.includes("db/current") || path.includes("db/manifest")) {
-          hasWorldIndicators = true;
-        }
-      });
-      return hasWorldIndicators;
+      return Object.keys(zip.files).some((path) => WORLD_FILE.test(path));
     } catch (error) {
       console.warn("Erro ao verificar se \xE9 mundo:", error);
       return false;
     }
   }
+  async function readActivationList(zip, paths, type) {
+    const path = paths.find((p) => p.split("/").pop() === `world_${type}_packs.json`);
+    if (!path) return null;
+    try {
+      const list = JSON.parse(removeJsonComments(await zip.file(path).async("string")));
+      if (!Array.isArray(list)) throw new Error("n\xE3o \xE9 uma lista");
+      return list;
+    } catch (error) {
+      console.error(`Erro ao ler ${path}:`, error);
+      state.skipped.push({ name: path, reason: "lista de ativa\xE7\xE3o ileg\xEDvel, ent\xE3o todos os mods dela foram marcados" });
+      return null;
+    }
+  }
   async function processWorld(worldFile) {
     const zip = await decompressFile(worldFile);
-    state.worldData = {
-      name: worldFile.name.replace(/\.(mcworld|zip|tar\.gz|tgz|tar|7z)$/i, ""),
-      existingBehaviorPacks: [],
-      existingResourcePacks: [],
-      activationFiles: { behavior: null, resource: null }
+    const paths = Object.keys(zip.files).filter((p) => !zip.files[p].dir && !isMacJunk(p));
+    const activation = {
+      behavior: await readActivationList(zip, paths, "behavior"),
+      resource: await readActivationList(zip, paths, "resource")
     };
-    let worldRootPath = "";
-    const allPaths = [];
-    zip.forEach((relativePath) => allPaths.push(relativePath));
-    for (const path of allPaths) {
-      if (path.includes("behavior_packs/") || path.includes("resource_packs/") || path.endsWith("level.dat") || path.endsWith("world_behavior_packs.json") || path.endsWith("world_resource_packs.json")) {
-        const match = path.match(/^(.*?)(behavior_packs|resource_packs|level\.dat|world_|db\/)/);
-        if (match && match[1]) {
-          worldRootPath = match[1];
-          break;
-        }
+    state.worldData = {
+      name: worldFile.name.replace(/\.(mcworld|zip|tar\.gz|tgz|tar)$/i, ""),
+      activation
+    };
+    const packPaths = paths.filter((p) => /(^|\/)(behavior|resource|unknown)_packs\//.test(p));
+    const sources = await extractAllPacks(zip, packPaths, { fromWorld: true });
+    const folderOf = (p) => p.match(PACK_FOLDER)?.[0];
+    const readFolders = new Set(sources.map(folderOf));
+    for (const folder of new Set(packPaths.map(folderOf))) {
+      if (folder && !readFolders.has(folder)) {
+        state.skipped.push({ name: folder, reason: "pasta sem manifest.json" });
       }
     }
-    const promises = [];
-    zip.forEach((relativePath, zipEntry) => {
-      if (!zipEntry.dir) {
-        const normalizedPath = worldRootPath ? relativePath.substring(worldRootPath.length) : relativePath;
-        if (normalizedPath === "world_behavior_packs.json" || relativePath.endsWith("/world_behavior_packs.json")) {
-          promises.push(
-            zipEntry.async("string").then((c) => {
-              state.worldData.activationFiles.behavior = JSON.parse(c);
-            }).catch(() => {
-            })
-          );
-        } else if (normalizedPath === "world_resource_packs.json" || relativePath.endsWith("/world_resource_packs.json")) {
-          promises.push(
-            zipEntry.async("string").then((c) => {
-              state.worldData.activationFiles.resource = JSON.parse(c);
-            }).catch(() => {
-            })
-          );
-        } else if (normalizedPath.includes("behavior_packs/") && normalizedPath.endsWith("manifest.json")) {
-          const packFolder = normalizedPath.substring(0, normalizedPath.lastIndexOf("/") + 1);
-          promises.push(
-            extractPackFromZip(zip, relativePath, { suggestedPackType: "behavior", isFromWorld: true, originalPath: packFolder })
-          );
-        } else if (normalizedPath.includes("resource_packs/") && normalizedPath.endsWith("manifest.json")) {
-          const packFolder = normalizedPath.substring(0, normalizedPath.lastIndexOf("/") + 1);
-          promises.push(
-            extractPackFromZip(zip, relativePath, { suggestedPackType: "resource", isFromWorld: true, originalPath: packFolder })
-          );
-        } else if ((normalizedPath.includes("behavior_packs/") || normalizedPath.includes("resource_packs/")) && (normalizedPath.endsWith(".zip") || normalizedPath.endsWith(".mcpack"))) {
-          const suggested = normalizedPath.includes("behavior_packs/") ? "behavior" : "resource";
-          const packFolder = normalizedPath.substring(0, normalizedPath.lastIndexOf("/") + 1);
-          promises.push(
-            zipEntry.async("arraybuffer").then(async (ab) => {
-              const nestedZip = await JSZip.loadAsync(ab);
-              let mPath = null;
-              nestedZip.forEach((rPath, e) => {
-                if (!e.dir && rPath.endsWith("manifest.json")) {
-                  if (!mPath || rPath.split("/").length < mPath.split("/").length) mPath = rPath;
-                }
-              });
-              if (mPath) {
-                await extractPackFromZip(nestedZip, mPath, { suggestedPackType: suggested, isFromWorld: true, fromNestedZip: true, originalPath: packFolder });
-              }
-            }).catch((e) => console.error("Erro em pack aninhado no mundo:", e))
-          );
-        }
+    for (const [type, list] of Object.entries(activation)) {
+      if (!list) continue;
+      state.packs.filter((p) => p.type === type).forEach((p) => {
+        p.active = false;
+      });
+      for (const entry of list) {
+        const pack = findPackForEntry(entry, type);
+        if (pack) pack.active = true;
       }
-    });
-    await Promise.all(promises);
+    }
   }
 
   // src/services/exportService.js
+  function addPackFiles(folder, pack) {
+    for (const [filePath, blob] of Object.entries(pack.files)) {
+      folder.file(filePath, blob);
+    }
+    folder.file("manifest.json", JSON.stringify(pack.manifest, null, "	"));
+  }
+  function buildOrganizedZip() {
+    const zip = new JSZip();
+    const usedPaths = /* @__PURE__ */ new Set();
+    const reserveFolder = (path) => {
+      let unique = `${path}/`;
+      for (let n = 2; usedPaths.has(unique.toLowerCase()); n++) unique = `${path}_${n}/`;
+      usedPaths.add(unique.toLowerCase());
+      return unique;
+    };
+    for (const pack of state.packs) {
+      const worldPath = pack.originalPath.match(/(?:^|\/)((?:behavior|resource|unknown)_packs\/.+)\/$/)?.[1];
+      const path = worldPath || `${pack.type}_packs/${sanitizeFolderName(pack.name)}`;
+      addPackFiles(zip.folder(reserveFolder(path)), pack);
+    }
+    zip.file("world_behavior_packs.json", formatPacksJson(buildActivationList("behavior")));
+    zip.file("world_resource_packs.json", formatPacksJson(buildActivationList("resource")));
+    return zip;
+  }
+  function buildPackZip(pack) {
+    const zip = new JSZip();
+    addPackFiles(zip, pack);
+    return zip;
+  }
+  async function saveZip(zip, fileName, onProgress) {
+    const blob = await zip.generateAsync({
+      type: "blob",
+      compression: "DEFLATE",
+      compressionOptions: { level: CONFIG.COMPRESSION_LEVEL }
+    }, onProgress);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
   async function downloadOrganizedAddons() {
     const startTime = Date.now();
     const downloadBtn = elements.downloadBtn;
     try {
-      let getUniqueFolder = function(basePrefix, packName) {
-        const cleanName = sanitizeFolderName(packName);
-        let target = `${basePrefix}/${cleanName}/`.replace(/\/+/g, "/");
-        if (!usedPaths.has(target)) {
-          usedPaths.add(target);
-          return target;
-        }
-        let counter = 2;
-        while (usedPaths.has(`${basePrefix}/${cleanName}_${counter}/`.replace(/\/+/g, "/"))) {
-          counter++;
-        }
-        const unique = `${basePrefix}/${cleanName}_${counter}/`.replace(/\/+/g, "/");
-        usedPaths.add(unique);
-        return unique;
-      }, getCleanWorldPackPath = function(originalPath, defaultPrefix, packName) {
-        if (originalPath) {
-          let p = originalPath.replace(/\\/g, "/").replace(/^\/+/, "");
-          const bpIdx = p.indexOf("behavior_packs/");
-          const rpIdx = p.indexOf("resource_packs/");
-          const unkIdx = p.indexOf("unknown_packs/");
-          if (bpIdx >= 0) {
-            p = p.substring(bpIdx);
-          } else if (rpIdx >= 0) {
-            p = p.substring(rpIdx);
-          } else if (unkIdx >= 0) {
-            p = p.substring(unkIdx);
-          }
-          if (!p.endsWith("/")) p += "/";
-          if (!usedPaths.has(p)) {
-            usedPaths.add(p);
-            return p;
-          }
-        }
-        return getUniqueFolder(defaultPrefix, packName);
-      };
       downloadBtn.disabled = true;
       downloadBtn.classList.add("btn-loading");
-      downloadBtn.innerHTML = "<span>\u23F3 Preparando...</span>";
-      const finalZip = new JSZip();
-      const usedPaths = /* @__PURE__ */ new Set();
-      const totalPacks = state.processedAddons.behaviorPacks.length + state.processedAddons.resourcePacks.length + state.processedAddons.unknownPacks.length;
-      let processedPacks = 0;
-      for (const pack of state.processedAddons.behaviorPacks) {
-        let targetPath;
-        if (pack.fromWorld && pack.originalPath && !pack.fromNestedZip) {
-          targetPath = getCleanWorldPackPath(pack.originalPath, "behavior_packs", pack.name);
-        } else {
-          targetPath = getUniqueFolder("behavior_packs", pack.name);
-        }
-        const folder = finalZip.folder(targetPath);
-        for (const [filePath, blob2] of Object.entries(pack.files)) {
-          folder.file(filePath, blob2);
-        }
-        processedPacks++;
-        downloadBtn.innerHTML = `<span>\u23F3 ${Math.round(processedPacks / totalPacks * 100)}%</span>`;
-      }
-      for (const pack of state.processedAddons.resourcePacks) {
-        let targetPath;
-        if (pack.fromWorld && pack.originalPath && !pack.fromNestedZip) {
-          targetPath = getCleanWorldPackPath(pack.originalPath, "resource_packs", pack.name);
-        } else {
-          targetPath = getUniqueFolder("resource_packs", pack.name);
-        }
-        const folder = finalZip.folder(targetPath);
-        for (const [filePath, blob2] of Object.entries(pack.files)) {
-          folder.file(filePath, blob2);
-        }
-        processedPacks++;
-        downloadBtn.innerHTML = `<span>\u23F3 ${Math.round(processedPacks / totalPacks * 100)}%</span>`;
-      }
-      for (const pack of state.processedAddons.unknownPacks) {
-        let targetPath;
-        if (pack.fromWorld && pack.originalPath) {
-          targetPath = getCleanWorldPackPath(pack.originalPath, "unknown_packs", pack.name);
-        } else {
-          targetPath = getUniqueFolder("unknown_packs", pack.name);
-        }
-        const folder = finalZip.folder(targetPath);
-        for (const [filePath, blob2] of Object.entries(pack.files)) {
-          folder.file(filePath, blob2);
-        }
-        processedPacks++;
-      }
-      const bpJson = formatPacksJson(generateBehaviorPacksActivation());
-      finalZip.file("world_behavior_packs.json", bpJson);
-      const rpJson = formatPacksJson(generateResourcePacksActivation());
-      finalZip.file("world_resource_packs.json", rpJson);
-      downloadBtn.innerHTML = "<span>\u23F3 Compactando...</span>";
-      const blob = await finalZip.generateAsync({
-        type: "blob",
-        compression: "DEFLATE",
-        compressionOptions: { level: CONFIG.COMPRESSION_LEVEL }
-      }, (metadata) => {
+      downloadBtn.innerHTML = "<span>Preparando...</span>";
+      const timestamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const fileName = state.worldData ? `${sanitizeFolderName(state.worldData.name)}_addons_${timestamp}.zip` : `minecraft_addons_${timestamp}.zip`;
+      await saveZip(buildOrganizedZip(), fileName, (metadata) => {
         const percent = Math.round(metadata.percent);
         if (percent % 10 === 0) {
-          downloadBtn.innerHTML = `<span>\u23F3 Compactando ${percent}%</span>`;
+          downloadBtn.innerHTML = `<span>Compactando ${percent}%</span>`;
         }
       });
-      const timestamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const fileName = state.worldMode && state.worldData ? `${sanitizeFolderName(state.worldData.name)}_addons_${timestamp}.zip` : `minecraft_addons_${timestamp}.zip`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      cleanupCache();
       const elapsed = ((Date.now() - startTime) / 1e3).toFixed(1);
-      showToast(`\u2705 Download conclu\xEDdo em ${elapsed}s`, "success");
+      showToast(`Download conclu\xEDdo em ${elapsed}s`, "success");
       hapticFeedback("success");
     } catch (error) {
       console.error("Erro ao gerar ZIP:", error);
-      showToast(`\u274C Erro ao gerar: ${error.message}`, "error", 5e3);
+      showToast(`Erro ao gerar: ${error.message}`, "error", 5e3);
       hapticFeedback("error");
     } finally {
       downloadBtn.disabled = false;
       downloadBtn.classList.remove("btn-loading");
-      downloadBtn.innerHTML = `<span id="downloadBtnText">\u{1F4E5} Baixar Addons Organizados</span>`;
+      downloadBtn.innerHTML = `<span id="downloadBtnText">Baixar Addons Organizados</span>`;
     }
   }
-  async function downloadSinglePack(packId) {
-    const allPacks = [
-      ...state.processedAddons.behaviorPacks,
-      ...state.processedAddons.resourcePacks,
-      ...state.processedAddons.unknownPacks
-    ];
-    const pack = allPacks.find((p) => p._id === packId);
+  async function downloadSinglePack(packId2) {
+    const pack = state.packs.find((p) => p._id === packId2);
     if (!pack) {
-      showToast("\u274C Pack n\xE3o encontrado.", "error");
+      showToast("Pack n\xE3o encontrado.", "error");
       return;
     }
     try {
-      showToast(`\u23F3 Gerando .mcpack para "${pack.name}"...`, "info", 2e3);
-      const zip = new JSZip();
-      for (const [filePath, blob2] of Object.entries(pack.files)) {
-        zip.file(filePath, blob2);
-      }
-      if (pack.manifest) {
-        zip.file("manifest.json", JSON.stringify(pack.manifest, null, "	"));
-      }
-      const blob = await zip.generateAsync({
-        type: "blob",
-        compression: "DEFLATE",
-        compressionOptions: { level: CONFIG.COMPRESSION_LEVEL }
-      });
-      const safeName = sanitizeFolderName(pack.name) || "addon";
-      const fileName = `${safeName}.mcpack`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast(`\u2705 "${fileName}" baixado com sucesso!`, "success");
+      showToast(`Gerando .mcpack para "${pack.name}"...`, "info", 2e3);
+      const fileName = `${sanitizeFolderName(pack.name)}.mcpack`;
+      await saveZip(buildPackZip(pack), fileName);
+      showToast(`"${fileName}" baixado com sucesso!`, "success");
       hapticFeedback("success");
     } catch (error) {
       console.error("Erro ao baixar mcpack:", error);
-      showToast(`\u274C Erro ao baixar pack: ${error.message}`, "error");
+      showToast(`Erro ao baixar pack: ${error.message}`, "error");
       hapticFeedback("error");
     }
   }
@@ -1370,7 +993,7 @@
   function validateFile(file) {
     const errors = [];
     if (file.size > CONFIG.MAX_FILE_SIZE) {
-      errors.push(`Arquivo muito grande (tamanho m\xE1ximo suportado: 500 MB).`);
+      errors.push(`Arquivo muito grande (tamanho m\xE1ximo suportado: ${formatFileSize(CONFIG.MAX_FILE_SIZE)}).`);
     }
     if (file.size === 0) {
       errors.push("O arquivo selecionado est\xE1 vazio (tamanho 0 bytes).");
@@ -1388,37 +1011,28 @@
   }
   async function addFiles(files) {
     if (state.uploadedFiles.length + files.length > CONFIG.MAX_FILES) {
-      showToast(`\u26A0\uFE0F Voc\xEA pode enviar no m\xE1ximo ${CONFIG.MAX_FILES} arquivos por vez`, "error");
+      showToast(`Voc\xEA pode enviar no m\xE1ximo ${CONFIG.MAX_FILES} arquivos por vez`, "error");
       return;
     }
     let addedCount = 0;
     let errorCount = 0;
+    let replacedWorld = null;
     for (const file of files) {
       const validation = validateFile(file);
       if (!validation.valid) {
-        console.warn(`\u274C ${file.name}: ${validation.errors.join(", ")}`);
-        showToast(`\u274C ${file.name}: ${validation.errors[0]}`, "error");
+        console.warn(`${file.name}: ${validation.errors.join(", ")}`);
+        showToast(`${file.name}: ${validation.errors[0]}`, "error");
         hapticFeedback("error");
         errorCount++;
         continue;
       }
       const fileName = file.name.toLowerCase();
-      const extension = fileName.substring(fileName.lastIndexOf("."));
-      const isTarGz = fileName.endsWith(".tar.gz");
-      let isWorld = extension === ".mcworld";
-      if (!isWorld && (extension === ".zip" || extension === ".tar" || isTarGz)) {
-        try {
-          isWorld = await checkIfIsWorld(file);
-        } catch (err) {
-          console.warn("Erro ao verificar mundo:", err);
-        }
-      }
+      const isWorld = fileName.endsWith(".mcworld") || /\.(zip|tar|tar\.gz|tgz)$/.test(fileName) && await checkIfIsWorld(file);
       if (isWorld) {
-        state.uploadedFiles = [file];
+        if (state.worldMode) replacedWorld = state.uploadedFiles.shift().name;
+        state.uploadedFiles.unshift(file);
         state.worldMode = true;
-        showToast("\u{1F30D} Mapa do Minecraft detectado com sucesso!", "success");
-        addedCount = 1;
-        break;
+        addedCount++;
       } else {
         const exists = state.uploadedFiles.some((f) => f.name === file.name && f.size === file.size);
         if (!exists) {
@@ -1427,11 +1041,13 @@
         }
       }
     }
-    if (addedCount > 0) {
+    if (replacedWorld) {
+      showToast(`S\xF3 \xE9 poss\xEDvel usar um mapa por vez: "${replacedWorld}" foi substitu\xEDdo por "${state.uploadedFiles[0].name}".`, "info", 6e3);
+    } else if (addedCount > 0) {
       const count = state.uploadedFiles.length;
-      showToast(`\u2705 ${count} arquivo(s) carregado(s)! Agora clique no bot\xE3o verde "Passo 2: Processar Addons".`, "success", 3500);
+      showToast(`${count === 1 ? "1 arquivo na lista" : `${count} arquivos na lista`}. Agora clique em Processar Addons.`, "success", 3500);
     } else if (errorCount > 0) {
-      showToast(`\u274C ${errorCount} arquivo(s) com erro. Veja as mensagens acima.`, "error");
+      showToast(errorCount === 1 ? "1 arquivo n\xE3o p\xF4de ser usado." : `${errorCount} arquivos n\xE3o puderam ser usados.`, "error");
     }
     renderFilesList();
     updateActionsVisibility();
@@ -1439,6 +1055,7 @@
   function removeFile(index) {
     hapticFeedback("light");
     state.uploadedFiles.splice(index, 1);
+    if (index === 0) state.worldMode = false;
     renderFilesList();
     updateActionsVisibility();
   }
@@ -1457,23 +1074,20 @@
     elements.actions.style.display = "none";
     try {
       const totalFiles = state.uploadedFiles.length;
-      if (state.worldMode && totalFiles === 1) {
-        updateProgress(25, "Lendo o mapa do Minecraft e procurando addons...");
-        await processWorld(state.uploadedFiles[0]);
-        updateProgress(100, "Mapa carregado com sucesso!");
-      } else {
-        for (let i = 0; i < totalFiles; i++) {
-          const file = state.uploadedFiles[i];
-          const progress = (i + 1) / totalFiles * 100;
-          updateProgress(progress, `Processando arquivo ${i + 1} de ${totalFiles}: ${file.name}...`);
+      for (let i = 0; i < totalFiles; i++) {
+        const file = state.uploadedFiles[i];
+        const progress = (i + 1) / totalFiles * 100;
+        updateProgress(progress, `Processando arquivo ${i + 1} de ${totalFiles}: ${file.name}...`);
+        if (state.worldMode && i === 0) {
+          await processWorld(file);
+        } else {
           await processAddonFile(file);
         }
-        updateProgress(100, "Todos os addons foram processados com sucesso!");
       }
       showResults();
     } catch (error) {
       console.error("Erro ao processar addons:", error);
-      showToast(`\u274C Ocorreu um erro ao processar: ${error.message}`, "error", 5e3);
+      showToast(`Ocorreu um erro ao processar: ${error.message}`, "error", 5e3);
       hapticFeedback("error");
       elements.progressSection.style.display = "none";
       elements.actions.style.display = "flex";
@@ -1490,7 +1104,7 @@
         updateProgress(progress, `Adicionando ${file.name}...`);
         await processAddonFile(file);
       }
-      updateProgress(100, "Addons adicionados!");
+      updateProgress(100, "Processamento conclu\xEDdo!");
       setTimeout(() => {
         elements.progressSection.style.display = "none";
         showResults();
@@ -1506,15 +1120,12 @@
     const dropZone = elements.dropZone;
     const fileInput = elements.fileInput;
     let dragCounter = 0;
-    dropZone.addEventListener("click", (e) => {
-      const clicked = e.target;
-      const isInteractive = clicked.tagName === "LABEL" || clicked.tagName === "SUMMARY" || clicked.tagName === "DETAILS" || clicked.tagName === "A" || clicked.closest("details") || clicked.closest("summary");
-      if (!isInteractive) {
-        hapticFeedback("light");
-        fileInput.click();
-      }
+    dropZone.addEventListener("click", () => {
+      hapticFeedback("light");
+      fileInput.click();
     });
     dropZone.addEventListener("keydown", (e) => {
+      if (e.target !== dropZone) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         hapticFeedback("light");
@@ -1562,12 +1173,12 @@
     });
     elements.selectAllBtn.addEventListener("click", () => {
       hapticFeedback("light");
-      selectAllPacks();
+      setAllPacksActive(true);
       renderActivationOptions();
     });
     elements.deselectAllBtn.addEventListener("click", () => {
       hapticFeedback("light");
-      deselectAllPacks();
+      setAllPacksActive(false);
       renderActivationOptions();
     });
     elements.additionalAddons.addEventListener("change", handleAdditionalAddons);
@@ -1593,10 +1204,10 @@
       }
       const saveBtn = e.target.closest(".btn-save-essentials");
       if (saveBtn) {
-        const { packDomId, packType, internalId } = saveBtn.dataset;
-        const uuid = document.getElementById(`uuid_${packDomId}`)?.value?.trim();
-        const version = document.getElementById(`version_${packDomId}`)?.value?.trim();
-        if (saveEditEssentials(packDomId, packType, internalId, uuid, version)) {
+        const { packId: packId2 } = saveBtn.dataset;
+        const uuid = document.getElementById(`uuid_${packId2}`)?.value?.trim();
+        const version = document.getElementById(`version_${packId2}`)?.value?.trim();
+        if (saveEditEssentials(packId2, uuid, version)) {
           renderActivationOptions();
         }
         return;
@@ -1607,21 +1218,9 @@
         renderActivationOptions();
         return;
       }
-      const radioChoice = e.target.closest(".dupe-radio-choice");
-      if (radioChoice) {
-        resolveDuplicateChoiceByIndex(radioChoice.dataset.groupKey, radioChoice.dataset.index);
-        renderActivationOptions();
-        return;
-      }
-      const radioNone = e.target.closest(".dupe-radio-none");
-      if (radioNone) {
-        resolveDuplicateNone(radioNone.dataset.groupKey);
-        renderActivationOptions();
-        return;
-      }
-      const radioBoth = e.target.closest(".dupe-radio-both");
-      if (radioBoth) {
-        resolveDuplicateBoth(radioBoth.dataset.groupKey);
+      const radio = e.target.closest(".dupe-radio");
+      if (radio) {
+        chooseDuplicate(radio.dataset.groupKey, radio.value);
         renderActivationOptions();
         return;
       }
@@ -1629,13 +1228,17 @@
     elements.packsActivation.addEventListener("change", (e) => {
       const check = e.target.closest(".pack-activation-check");
       if (check) {
-        togglePackActivation(check.dataset.packId, check.dataset.packType, check.checked);
+        togglePackActivation(check.dataset.packId, check.checked);
+        if (document.querySelector(".dupe-group")) {
+          renderActivationOptions();
+          document.getElementById(check.id)?.focus();
+        }
         return;
       }
       const select = e.target.closest(".select-category");
       if (select) {
-        categorizeUnknownPack(parseInt(select.dataset.packIndex, 10), select.value);
-        renderActivationOptions();
+        categorizeUnknownPack(select.dataset.packId, select.value);
+        showResults();
         return;
       }
     });
@@ -1645,13 +1248,13 @@
   document.addEventListener("DOMContentLoaded", () => {
     setupEventListeners();
     updateActionsVisibility();
-    console.log("\u{1F680} Bedrock Addon Installer inicializado com sucesso.");
+    console.log("Bedrock Addon Installer inicializado com sucesso.");
     if ("serviceWorker" in navigator && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js").then((reg) => {
-          console.log("\u{1F4E1} PWA Service Worker registrado:", reg.scope);
+          console.log("PWA Service Worker registrado:", reg.scope);
         }).catch((err) => {
-          console.warn("\u26A0\uFE0F Falha ao registrar Service Worker:", err);
+          console.warn("Falha ao registrar Service Worker:", err);
         });
       });
     }

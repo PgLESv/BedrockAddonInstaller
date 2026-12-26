@@ -2,483 +2,269 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
-    <meta name="theme-color" content="#667eea">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#A9D4EE" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#141C33" media="(prefers-color-scheme: dark)">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="format-detection" content="telephone=no">
     <meta name="description" content="Organize e ative addons de Minecraft Bedrock direto no navegador. Suporta .mcpack, .mcaddon, .zip e mais.">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='12' width='64' height='64' fill='%234caf50'/%3E%3Cpath d='M20 36l12-16 12 16' stroke='%23fff' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
     <meta property="og:title" content="Instalador de addons do Bedrock">
     <meta property="og:description" content="Organize e ative addons de Minecraft Bedrock direto no navegador.">
     <meta property="og:type" content="website">
-    <meta property="og:image" content="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 630'%3E%3Cdefs/%3E%3Crect width='1200' height='630' fill='%23667eea'/%3E%3Ctext x='50%' y='45%' dominant-baseline='middle' text-anchor='middle' font-size='64' fill='%23ffffff' font-family='Segoe UI,Arial,sans-serif'%3EInstalador de Addons%3C/text%3E%3Ctext x='50%' y='60%' dominant-baseline='middle' text-anchor='middle' font-size='36' fill='%23e8f5e9' font-family='Segoe UI,Arial,sans-serif'%3EMinecraft Bedrock%3C/text%3E%3C/svg%3E">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Instalador de addons do Bedrock">
-    <meta name="twitter:description" content="Organize e ative addons de Minecraft Bedrock direto no navegador.">
-    <meta name="twitter:image" content="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 630'%3E%3Crect width='1200' height='630' fill='%23667eea'/%3E%3Ctext x='50%' y='45%' dominant-baseline='middle' text-anchor='middle' font-size='64' fill='%23ffffff' font-family='Segoe UI,Arial,sans-serif'%3EInstalador de Addons%3C/text%3E%3Ctext x='50%' y='60%' dominant-baseline='middle' text-anchor='middle' font-size='36' fill='%23e8f5e9' font-family='Segoe UI,Arial,sans-serif'%3EMinecraft Bedrock%3C/text%3E%3C/svg%3E">
     <title>Instalador de addons do Bedrock</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%237A5236' d='M0 0h8v8H0z'/%3E%3Cpath fill='%234F8A2B' d='M0 0h8v3H7v1H6V3H4v2H3V3H2v1H1V3H0z'/%3E%3C/svg%3E">
     <link rel="manifest" href="manifest.webmanifest">
+    <link rel="preload" href="fonts/jersey-20-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>🖥️ Instalador de Addons para Servidores Bedrock & Mundos</h1>
-            <p>O jeito mais rápido e fácil de colocar mods no seu <strong>Servidor Bedrock (EnxadaHost)</strong> e nos seus mapas! Gera as pastas e os arquivos de ativação automaticamente.</p>
-        </header>
+    <!-- Desenhos em pixel usados na página -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" shape-rendering="crispEdges">
+        <symbol id="px-pack" viewBox="0 0 8 8">
+            <path fill="#5F3F2A" d="M0 1h8v7H0z"/><path fill="#C58B4E" d="M1 2h6v5H1z"/><path fill="#8F5F33" d="M1 4h6v1H1z"/><path fill="#F2C230" d="M3 3h2v3H3z"/>
+        </symbol>
+        <symbol id="px-world" viewBox="0 0 8 8">
+            <path fill="#7A5236" d="M0 0h8v8H0z"/><path fill="#5F3F2A" d="M1 5h1v1H1zM5 4h1v1H5zM3 6h1v1H3zM6 6h1v1H6z"/><path fill="#5E9E34" d="M0 0h8v3H7v1H6V3H4v2H3V3H2v1H1V3H0z"/>
+        </symbol>
+        <symbol id="px-archive" viewBox="0 0 8 8">
+            <path fill="#4B504E" d="M1 0h6v8H1z"/><path fill="#E9EBE7" d="M2 1h4v6H2z"/><path fill="#4B504E" d="M3 1h1v1H3zM4 2h1v1H4zM3 3h1v1H3zM4 4h1v1H4zM3 5h2v1H3z"/>
+        </symbol>
+        <symbol id="px-folder" viewBox="0 0 8 8">
+            <path fill="currentColor" d="M0 1h4v1h4v5H0z"/><path fill="#fff" fill-opacity=".3" d="M0 3h8v1H0z"/>
+        </symbol>
+        <symbol id="px-list" viewBox="0 0 8 8">
+            <path fill="#4B504E" d="M1 0h6v8H1z"/><path fill="#F3F4F1" d="M2 1h4v6H2z"/><path fill="#4B504E" d="M3 2h2v1H3zM3 4h2v1H3z"/>
+        </symbol>
+        <symbol id="px-arrow" viewBox="0 0 12 9">
+            <path fill="currentColor" d="M0 3h7V0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1H9v1H8v1H7V6H0z"/>
+        </symbol>
+    </svg>
 
-        <main>
-            <!-- Guia Rápido Visual para Iniciantes -->
-            <div class="quick-guide-banner" role="region" aria-label="Instruções rápidas de uso">
-                <h3 class="quick-guide-title">⚡ Como colocar mods no seu Servidor (EnxadaHost) em 3 passos:</h3>
-                <div class="quick-guide-steps">
-                    <div class="quick-guide-step">
-                        <div class="quick-step-badge">1</div>
-                        <div class="quick-step-text">
-                            <strong>1. Envie seus addons</strong>
-                            <span>Arraste ou clique abaixo para escolher seus mods (<code>.mcpack</code>, <code>.mcaddon</code>, <code>.zip</code>) ou seu mundo (<code>.mcworld</code>).</span>
+    <main>
+        <div class="surface">
+            <div class="wrap">
+                <header class="intro">
+                    <h1>Monte os mods do seu servidor Bedrock</h1>
+                    <p>Junte seus addons aqui e baixe um pacote pronto para colar na pasta do mundo. Tudo acontece no seu aparelho: nenhum arquivo é enviado para a internet.</p>
+                </header>
+
+                <section class="bench panel" aria-label="Bancada de addons">
+                    <div class="drop-zone" id="dropZone" role="button" tabindex="0" aria-label="Escolher arquivos de addon ou mapa">
+                        <div class="craft-grid" id="craftGrid" aria-hidden="true">
+                            <span class="slot"></span><span class="slot"></span><span class="slot"></span>
+                            <span class="slot"></span><span class="slot"></span><span class="slot"></span>
+                            <span class="slot"></span><span class="slot"></span><span class="slot"></span>
+                        </div>
+                        <div class="drop-text">
+                            <h2>Coloque seus arquivos aqui</h2>
+                            <span class="btn btn-primary">Escolher arquivos</span>
+                            <p>Mods em .mcpack, .mcaddon ou .zip, ou um mapa em .mcworld.</p>
                         </div>
                     </div>
-                    <div class="quick-guide-step">
-                        <div class="quick-step-badge">2</div>
-                        <div class="quick-step-text">
-                            <strong>2. Clique em Processar</strong>
-                            <span>Aperte o botão verde <em>"🚀 Passo 2: Processar Addons"</em> para o sistema separar Behavior e Resource e gerar os arquivos de ativação.</span>
-                        </div>
+                    <input type="file" id="fileInput" class="visually-hidden" tabindex="-1" aria-hidden="true" multiple accept=".zip,.mcpack,.mcaddon,.mcworld,.tar,.gz,.tar.gz,.tgz">
+
+                    <svg class="bench-arrow" aria-hidden="true"><use href="#px-arrow"/></svg>
+
+                    <div class="output">
+                        <h2>Você recebe um .zip com</h2>
+                        <ul>
+                            <li><svg class="px is-behavior" aria-hidden="true"><use href="#px-folder"/></svg><span><strong>behavior_packs</strong> o que os mods fazem</span></li>
+                            <li><svg class="px is-resource" aria-hidden="true"><use href="#px-folder"/></svg><span><strong>resource_packs</strong> texturas e sons</span></li>
+                            <li><svg class="px" aria-hidden="true"><use href="#px-list"/></svg><span><strong>2 arquivos .json</strong> que ligam os mods no servidor</span></li>
+                        </ul>
                     </div>
-                    <div class="quick-guide-step">
-                        <div class="quick-step-badge">3</div>
-                        <div class="quick-step-text">
-                            <strong>3. Baixe e Cole no Servidor!</strong>
-                            <span>Baixe o <code>.zip</code> pronto para colar dentro da pasta <code>worlds/Bedrock level/</code> no painel da EnxadaHost!</span>
-                        </div>
-                    </div>
+                </section>
+
+                <p class="rar-note">Seu mod termina em .rar ou .7z? Extraia antes com o ZArchiver (celular) ou o WinRAR (PC) e envie o que estiver dentro.</p>
+
+                <div class="actions" id="actions" style="display: none;">
+                    <button class="btn btn-primary" id="processBtn">Processar Addons</button>
+                    <button class="btn" id="clearBtn">Limpar lista</button>
                 </div>
-            </div>
 
-            <div class="upload-section">
-                <div class="drop-zone" id="dropZone" role="button" tabindex="0" aria-label="Área para enviar arquivos de addon">
-                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                        <polyline points="17 8 12 3 7 8"></polyline>
-                        <line x1="12" y1="3" x2="12" y2="15"></line>
-                    </svg>
-                    <h2 class="drop-zone-title">Passo 1: Coloque seus arquivos de addon ou mapa aqui</h2>
-                    <p class="drop-zone-subtitle">Arraste seus mods ou clique no botão verde abaixo para escolher:</p>
-                    <label for="fileInput" class="btn-primary btn-upload">
-                        📁 Escolher Arquivos no seu Aparelho
-                    </label>
-                    <input type="file" id="fileInput" multiple accept=".zip,.mcpack,.mcaddon,.mcworld,.tar,.gz,.tar.gz,.tgz">
-                    <div class="file-types-container">
-                        <p class="file-types">✅ <strong>Formatos aceitos direto:</strong> <code>.mcpack</code>, <code>.mcaddon</code>, <code>.mcworld</code> e <code>.zip</code></p>
-                        <div class="warning-box-inline">
-                            <span class="warning-box-icon">⚠️</span>
-                            <div class="warning-box-text">
-                                <strong>Seu arquivo termina em .rar ou .7z?</strong>
-                                <p>Nenhum navegador consegue abrir arquivos <code>.rar</code> ou <code>.7z</code>. Se o seu mod veio em .rar, use o aplicativo gratuito <strong>ZArchiver</strong> (no celular) ou <strong>WinRAR</strong> (no PC) para extrair antes e usar os arquivos <code>.mcpack</code> ou <code>.zip</code>!</p>
-                            </div>
-                        </div>
-                        <details class="file-tips">
-                            <summary>💡 Dúvidas sobre o que enviar? Clique aqui para ver exemplos</summary>
-                            <ul>
-                                <li>🖥️ <strong>Quer colocar mods no seu servidor EnxadaHost?</strong> Envie todos os arquivos <code>.mcpack</code> ou <code>.mcaddon</code> dos mods que quer colocar no servidor!</li>
-                                <li>🌍 <strong>Quer mexer nos mods de um mapa já existente do servidor?</strong> Envie a pasta do mundo em <code>.zip</code> ou o arquivo <code>.mcworld</code>.</li>
-                                <li>🗜️ <strong>Baixou vários mods de uma vez?</strong> Pode selecionar todos juntos ou enviar um arquivo <code>.zip</code> com todos dentro!</li>
-                            </ul>
-                        </details>
-                    </div>
+                <div class="files-list" id="filesList" role="list" aria-label="Arquivos escolhidos"></div>
+
+                <div class="progress-section panel" id="progressSection" style="display: none;">
+                    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+                    <p id="progressText" role="status">Preparando...</p>
                 </div>
-            </div>
 
-            <div class="files-list" id="filesList">
-            </div>
+                <section class="results-section panel" id="resultsSection" style="display: none;" aria-labelledby="resultsTitle">
+                    <h2 id="resultsTitle">Addons organizados</h2>
+                    <p class="world-info" id="worldInfo" style="display: none;">Mapa: <strong id="worldName"></strong></p>
+                    <p class="results-stats" id="resultsStats"></p>
 
-            <div class="actions" id="actions" style="display: none;">
-                <button class="btn-success btn-action" id="processBtn" aria-label="Processar todos os addons">
-                    <span class="btn-icon">🚀</span>
-                    <span class="btn-text">Passo 2: Processar Addons</span>
-                </button>
-                <button class="btn-danger btn-action" id="clearBtn" aria-label="Limpar lista de arquivos">
-                    <span class="btn-icon">🗑️</span>
-                    <span class="btn-text">Limpar / Começar de Novo</span>
-                </button>
-            </div>
-
-            <div class="progress-section" id="progressSection" style="display: none;">
-                <h3>Processando seus arquivos para o servidor...</h3>
-                <div class="progress-bar">
-                    <div class="progress-fill" id="progressFill"></div>
-                </div>
-                <p class="progress-text" id="progressText">Preparando...</p>
-            </div>
-
-            <div class="results-section" id="resultsSection" style="display: none;">
-                <h3 id="resultsTitle">✅ Processamento Concluído!</h3>
-                <div class="world-info" id="worldInfo" style="display: none;">
-                    <p class="world-name">🌍 Mapa Carregado: <strong id="worldName"></strong></p>
-                    <p class="world-description">Você pode ativar ou desativar addons existentes abaixo, ou adicionar novos mods a este mapa.</p>
-                </div>
-                
-                <div class="results-stats" id="resultsStats"></div>
-
-                <div class="results-guide-card">
-                    <h4>🖥️ Como aplicar no seu Servidor (EnxadaHost):</h4>
-                    <ul>
-                        <li>📁 <strong>behavior_packs/ e resource_packs/:</strong> Envie para dentro da pasta <code>worlds/Bedrock level/</code> no gerenciador de arquivos da EnxadaHost.</li>
-                        <li>📄 <strong>world_behavior_packs.json e world_resource_packs.json:</strong> Arquivos que ativam os mods automaticamente no servidor. Devem ficar na raiz da pasta do mundo.</li>
-                        <li>🔄 <strong>Reiniciar Servidor:</strong> Sempre clique em "Reiniciar" no painel da EnxadaHost após enviar os arquivos para o servidor carregar os mods!</li>
-                        <li>☑️ <strong>Caixinha marcada:</strong> O mod VAI funcionar no servidor. Se desmarcar, ele fica desligado.</li>
-                    </ul>
-                </div>
-                
-                <div class="world-management" id="worldManagement" style="display: none;">
-                    <h3>➕ Adicionar Novos Addons a este Mapa</h3>
-                    <div class="add-addons-zone">
-                        <label for="additionalAddons" class="btn-primary">
-                            📦 Selecionar Novos Addons para Juntar
-                        </label>
-                        <input type="file" id="additionalAddons" multiple accept=".zip,.mcpack,.mcaddon,.tar,.gz,.tar.gz,.tgz" style="display: none;">
-                        <div id="additionalAddonsList"></div>
-                    </div>
-                </div>
-                
-                <div class="activation-section" id="activationSection">
-                    <h3 id="activationTitle">⚙️ Ativar Addons no Servidor</h3>
-                    <p class="activation-description" id="activationDescription">Selecione quais addons devem ser ativados automaticamente no mundo</p>
-                    
-                    <div class="packs-activation" id="packsActivation">
-                    </div>
-                    
-                    <div class="activation-actions">
-                        <button class="btn-secondary" id="selectAllBtn">✓ Selecionar Todos</button>
-                        <button class="btn-secondary" id="deselectAllBtn">✗ Desmarcar Todos</button>
-                    </div>
-                </div>
-                
-                <button class="btn-success btn-large" id="downloadBtn">
-                    <span id="downloadBtnText">📥 Baixar Addons Organizados</span>
-                </button>
-            </div>
-
-            <!-- TUTORIAL 1: SERVIDORES (ENXADAHOST) - DESTAQUE PRINCIPAL -->
-            <details class="info-section tutorial-section" open>
-                <summary><h3>🖥️ TUTORIAL PRINCIPAL: Como Instalar em Servidores Bedrock (EnxadaHost)</h3></summary>
-                <div class="tutorial-content">
-                    <p class="tutorial-intro" style="border-left-color: #667eea; background: rgba(103, 126, 234, 0.15);">
-                        <strong style="color: #a5d6ff;">⭐ USO PRINCIPAL DESTA FERRAMENTA:</strong>
-                        Este instalador foi feito sob medida para quem gerencia servidores de Minecraft Bedrock (especialmente na <strong>EnxadaHost</strong>). Siga o passo a passo abaixo para colocar quantos mods quiser no seu servidor sem erro!
-                    </p>
-
-                    <div class="tutorial-steps">
-                        <div class="tutorial-step">
-                            <div class="step-number">1</div>
-                            <div class="step-content">
-                                <h4>Envie seus addons e baixe o pacote gerado</h4>
-                                <p>Arraste seus mods para a área de upload acima, clique em <strong>"🚀 Passo 2: Processar Addons"</strong> e depois clique no botão verde <strong>"📥 Baixar Addons Organizados"</strong>.</p>
-                                <p>O arquivo <code>.zip</code> baixado conterá tudo pronto e mastigado:</p>
-                                <ul class="file-list">
-                                    <li>📁 <code>behavior_packs/</code> (com todas as pastas de comportamento)</li>
-                                    <li>📁 <code>resource_packs/</code> (com todas as pastas de texturas)</li>
-                                    <li>📄 <code>world_behavior_packs.json</code> (arquivo de ativação obrigatório)</li>
-                                    <li>📄 <code>world_resource_packs.json</code> (arquivo de ativação obrigatório)</li>
-                                </ul>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">2</div>
-                            <div class="step-content">
-                                <h4>Acesse o Gerenciador de Arquivos na EnxadaHost</h4>
-                                <p>Faça login no painel da <strong>EnxadaHost</strong>, selecione o seu servidor e entre na aba <strong>Gerenciador de Arquivos</strong> (ou conecte via programa FTP como FileZilla).</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">3</div>
-                            <div class="step-content">
-                                <h4>Abra a pasta do seu mundo no servidor</h4>
-                                <p>No gerenciador de arquivos do servidor, navegue até a pasta do seu mapa:</p>
-                                <div class="code-box">
-                                    <code>worlds/Bedrock level/</code>
-                                </div>
-                                <p class="tip-note"><em>Nota: O nome da pasta padrão é "Bedrock level", a menos que você tenha alterado o campo <code>level-name</code> no seu <code>server.properties</code>.</em></p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">4</div>
-                            <div class="step-content">
-                                <h4>Substitua as pastas e os arquivos de ativação</h4>
-                                <p>Dentro da pasta do mundo (<code>worlds/Bedrock level/</code>):</p>
-                                <ol>
-                                    <li><strong>Apague</strong> as pastas antigas <code>behavior_packs</code> e <code>resource_packs</code> (se já existirem).</li>
-                                    <li><strong>Apague</strong> os arquivos antigos <code>world_behavior_packs.json</code> e <code>world_resource_packs.json</code>.</li>
-                                    <li><strong>Extraia e envie</strong> as novas pastas e os novos arquivos gerados por esta ferramenta para lá dentro!</li>
-                                </ol>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">5</div>
-                            <div class="step-content">
-                                <h4>Reinicie o servidor e jogue com a galera!</h4>
-                                <p>Volte ao painel da EnxadaHost e clique no botão <strong>Reiniciar Servidor</strong>. Acompanhe pelo <strong>Console</strong> para ver o Minecraft carregando os mods com sucesso!</p>
-                            </div>
-                        </div>
+                    <div class="world-management" id="worldManagement" style="display: none;">
+                        <input type="file" id="additionalAddons" class="visually-hidden" multiple accept=".zip,.mcpack,.mcaddon,.tar,.gz,.tar.gz,.tgz">
+                        <label for="additionalAddons" class="btn">Adicionar mods a este mapa</label>
                     </div>
 
-                    <div class="tutorial-tip server-tip">
-                        <span class="tip-icon">💡</span>
+                    <div class="activation-head">
                         <div>
-                            <strong>Dica de Ouro: Como fazer os amigos baixarem as texturas automaticamente</strong>
-                            <p>No arquivo <code>server.properties</code> na raiz do seu servidor, procure a linha:</p>
-                            <code class="path-example">texturepack-required=true</code>
-                            <p class="tip-note">Deixando como <code>true</code>, qualquer pessoa que entrar no seu servidor vai baixar as texturas dos mods direto pelo jogo, sem precisar instalar nada manualmente no celular ou no PC dela!</p>
+                            <h3 id="activationTitle">Escolha o que fica ligado</h3>
+                            <p id="activationDescription">Mods desmarcados vão no pacote, mas ficam desligados.</p>
+                        </div>
+                        <div class="activation-actions">
+                            <button class="btn btn-small" id="selectAllBtn">Marcar todos</button>
+                            <button class="btn btn-small" id="deselectAllBtn">Desmarcar todos</button>
                         </div>
                     </div>
-                </div>
-            </details>
+                    <div class="packs-activation" id="packsActivation"></div>
 
-            <!-- TUTORIAL 2: EXPERIMENTOS OBRIGATÓRIOS -->
-            <details class="info-section" open>
-                <summary><h3>⚠️ OBRIGATÓRIO: Como Ativar os "Experimentos" no Servidor / Mundo</h3></summary>
-                <div class="tutorial-content">
-                    <p class="tutorial-intro" style="border-left-color: #f44336; background: rgba(244,67,54,0.12);">
-                        <strong style="color: #ff8a80;">ATENÇÃO MÁXIMA:</strong> 90% das pessoas acham que o mod não funciona ou que veio com defeito porque <strong>esqueceram de ligar os Experimentos</strong>! Quase todo addon moderno precisa dos experimentos ligados no mundo.
-                    </p>
+                    <button class="btn btn-primary btn-large" id="downloadBtn"><span id="downloadBtnText">Baixar Addons Organizados</span></button>
+                    <p class="next-step">Depois de baixar, <a href="#servidor">veja como colocar no servidor</a>.</p>
+                </section>
+            </div>
+        </div>
 
-                    <div class="tutorial-steps">
-                        <div class="tutorial-step">
-                            <div class="step-number" style="background: linear-gradient(135deg, #f44336, #e91e63);">1</div>
-                            <div class="step-content">
-                                <h4>No Servidor: Como ligar experimentos no mapa</h4>
-                                <p>A forma mais simples e recomendada é criar ou abrir o seu mundo no Minecraft do Celular ou PC primeiro, ligar os experimentos e depois enviar a pasta do mundo para o servidor.</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number" style="background: linear-gradient(135deg, #f44336, #e91e63);">2</div>
-                            <div class="step-content">
-                                <h4>Nas opções do mundo &gt; Experimentos</h4>
-                                <p>No Minecraft, clique no botão de <strong>Lápis (Editar)</strong> ao lado do mundo &gt; aba <strong>Jogo</strong> &gt; desça até <strong>Experimentos</strong>.</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number" style="background: linear-gradient(135deg, #f44336, #e91e63);">3</div>
-                            <div class="step-content">
-                                <h4>Ative todos os botões de experimentos</h4>
-                                <p>Ligue os seguintes interruptores:</p>
-                                <ul>
-                                    <li>✅ <strong>Recursos de criador de férias</strong> (Holiday Creator Features)</li>
-                                    <li>✅ <strong>Recursos adicionais de modificação</strong> (Additional Modding Capabilities)</li>
-                                    <li>✅ <strong>Próximas funções do criador</strong> (Upcoming Creator Features)</li>
-                                    <li>✅ <strong>Recursos da API Beta</strong> (Beta APIs)</li>
-                                    <li>✅ <strong>Criação de biomas personalizados</strong> (se disponível)</li>
-                                </ul>
-                            </div>
-                        </div>
+        <div class="layer dirt">
+            <div class="wrap">
+                <section id="servidor">
+                    <h2>Coloque no servidor</h2>
+                    <p class="lead">Feito para a EnxadaHost. Em outros servidores Bedrock, as pastas são as mesmas.</p>
+                    <ol class="steps">
+                        <li>
+                            <h3>Baixe e extraia o pacote</h3>
+                            <p>Processe seus mods na bancada, clique em <strong>Baixar Addons Organizados</strong> e extraia o <code>.zip</code>.</p>
+                        </li>
+                        <li>
+                            <h3>Abra os arquivos do servidor</h3>
+                            <p>No painel da EnxadaHost, selecione o servidor e entre em <strong>Gerenciador de Arquivos</strong>. Se preferir, conecte por FTP com o FileZilla.</p>
+                        </li>
+                        <li>
+                            <h3>Entre na pasta do mundo</h3>
+                            <p class="path"><code>worlds/Bedrock level/</code></p>
+                            <p>Se você mudou o <code>level-name</code> no <code>server.properties</code>, a pasta tem esse outro nome.</p>
+                        </li>
+                        <li>
+                            <h3>Troque os arquivos antigos pelos novos</h3>
+                            <p>Guarde uma cópia de <code>behavior_packs</code>, <code>resource_packs</code>, <code>world_behavior_packs.json</code> e <code>world_resource_packs.json</code>. Depois apague os quatro e envie os novos para o mesmo lugar.</p>
+                        </li>
+                        <li>
+                            <h3>Reinicie o servidor</h3>
+                            <p>Clique em <strong>Reiniciar</strong> no painel e acompanhe pelo <strong>Console</strong> se os mods carregaram.</p>
+                        </li>
+                    </ol>
+                    <div class="tip">
+                        <h3>Faça as texturas baixarem sozinhas</h3>
+                        <p>No <code>server.properties</code>, deixe esta linha assim. Quem entrar no servidor recebe as texturas pelo próprio jogo.</p>
+                        <p class="path"><code>texturepack-required=true</code></p>
                     </div>
-                </div>
-            </details>
+                </section>
 
-            <!-- TUTORIAL 3: MODS AVULSOS NO CELULAR E PC -->
-            <details class="info-section">
-                <summary><h3>🌟 Tutorial: Instalando Mods Avulsos com 1 Toque (.mcpack / .mcaddon)</h3></summary>
-                <div class="tutorial-content">
-                    <p class="tutorial-intro">
-                        <strong>Para quem é este tutorial?</strong> Se você baixou um mod avulso da internet e só quer colocá-lo para funcionar no seu celular ou computador sem mexer em pastas.
-                    </p>
+                <section id="experimentos">
+                    <h2>Ligue os experimentos do mundo</h2>
+                    <p class="lead">Muitos addons só funcionam com os experimentos ligados. Se um mod parece não fazer nada, confira isto primeiro.</p>
+                    <ol class="steps">
+                        <li>
+                            <h3>Abra o mundo no celular ou no PC</h3>
+                            <p>Para um servidor, o mais simples é ligar os experimentos no jogo e depois enviar a pasta do mundo para o servidor.</p>
+                        </li>
+                        <li>
+                            <h3>Vá até Experimentos</h3>
+                            <p>Toque no lápis ao lado do mundo, abra a aba <strong>Jogo</strong> e desça até <strong>Experimentos</strong>.</p>
+                        </li>
+                        <li>
+                            <h3>Ligue estas opções</h3>
+                            <ul>
+                                <li>Recursos de criador de férias (Holiday Creator Features)</li>
+                                <li>Recursos adicionais de modificação (Additional Modding Capabilities)</li>
+                                <li>Próximas funções do criador (Upcoming Creator Features)</li>
+                                <li>Recursos da API Beta (Beta APIs)</li>
+                                <li>Criação de biomas personalizados, se aparecer</li>
+                            </ul>
+                        </li>
+                    </ol>
+                </section>
+            </div>
+        </div>
 
-                    <div class="guide-method-card">
-                        <div class="guide-method-header">
-                            <h4>📱 No Celular (Android ou iPhone / iPad)</h4>
-                            <span class="tutorial-badge tutorial-badge-easy">Mais Rápido</span>
-                        </div>
-                        <ol class="step-content">
-                            <li>Na lista de addons acima, clique no botão <strong>📥 Baixar .mcpack</strong> ao lado do mod desejado.</li>
-                            <li>Abra o gerenciador de arquivos do seu celular (ou o app gratuito <strong>ZArchiver</strong>).</li>
-                            <li>Vá na pasta <strong>Download</strong> e dê <strong>um toque</strong> em cima do arquivo <code>.mcpack</code> ou <code>.mcaddon</code> baixado.</li>
-                            <li>Se o celular perguntar qual aplicativo usar, escolha <strong>Minecraft</strong> (e marque "Sempre").</li>
-                            <li>O jogo vai abrir automaticamente e mostrará no topo da tela: <code style="color:#7ee787;">"Importação iniciada... Importação bem-sucedida!"</code>.</li>
-                            <li>No menu do Minecraft, clique no botão de <strong>Lápis (Editar)</strong> ao lado do seu mundo:
-                                <ul>
-                                    <li>Vá em <strong>Pacotes de Comportamento</strong> &gt; <em>Disponíveis</em> &gt; <strong>Ativar</strong>.</li>
-                                    <li>Vá em <strong>Pacotes de Recursos</strong> &gt; <em>Disponíveis</em> &gt; <strong>Ativar</strong>.</li>
-                                </ul>
-                            </li>
+        <div class="layer stone">
+            <div class="wrap">
+                <section>
+                    <h2>Instale sem servidor</h2>
+                    <details>
+                        <summary>Um mod avulso no celular</summary>
+                        <ol>
+                            <li>Na lista de mods processados, clique em <strong>Baixar .mcpack</strong> ao lado do mod.</li>
+                            <li>Abra o gerenciador de arquivos do celular, ou o ZArchiver, e entre em <strong>Download</strong>.</li>
+                            <li>Toque no arquivo <code>.mcpack</code> e escolha abrir com o <strong>Minecraft</strong>.</li>
+                            <li>Espere o jogo avisar que a importação foi bem-sucedida.</li>
+                            <li>Toque no lápis ao lado do mundo e ative o mod em <strong>Pacotes de Comportamento</strong> e em <strong>Pacotes de Recursos</strong>.</li>
                         </ol>
-                    </div>
-
-                    <div class="guide-method-card">
-                        <div class="guide-method-header">
-                            <h4>💻 No Computador (Windows 10 e 11)</h4>
-                            <span class="tutorial-badge tutorial-badge-easy">2 Cliques</span>
-                        </div>
-                        <ol class="step-content">
-                            <li>Clique no botão <strong>📥 Baixar .mcpack</strong> ao lado do addon desejado.</li>
-                            <li>Abra a pasta <strong>Downloads</strong> do seu computador.</li>
-                            <li>Dê <strong>dois cliques rápidos</strong> com o botão esquerdo do mouse no arquivo <code>.mcpack</code>.</li>
-                            <li>O Minecraft Bedrock vai abrir sozinho e fazer a instalação automaticamente!</li>
+                    </details>
+                    <details>
+                        <summary>Um mod avulso no computador</summary>
+                        <ol>
+                            <li>Clique em <strong>Baixar .mcpack</strong> ao lado do mod.</li>
+                            <li>Abra a pasta <strong>Downloads</strong> e dê dois cliques no arquivo.</li>
+                            <li>O Minecraft abre e instala o mod. Depois é só ativar nas opções do mundo.</li>
                         </ol>
-                    </div>
-                </div>
-            </details>
+                    </details>
+                    <details>
+                        <summary>O pacote completo em um mundo do Android</summary>
+                        <ol>
+                            <li>Instale o <strong>ZArchiver</strong> pela Google Play Store.</li>
+                            <li>Na pasta <strong>Download</strong>, toque no <code>.zip</code> e escolha extrair.</li>
+                            <li>Segure o dedo em <code>behavior_packs</code>, <code>resource_packs</code> e nos dois arquivos <code>.json</code> e escolha <strong>Copiar</strong>.</li>
+                            <li>Navegue até a pasta dos mundos:
+                                <span class="path"><code>Memória interna &gt; Android &gt; data &gt; com.mojang.minecraftpe &gt; files &gt; games &gt; com.mojang &gt; minecraftWorlds</code></span></li>
+                            <li>Entre na pasta do seu mundo, guarde uma cópia das pastas antigas, apague-as e cole as novas.</li>
+                        </ol>
+                    </details>
+                    <details>
+                        <summary>O pacote completo em um mundo do Windows</summary>
+                        <ol>
+                            <li>Clique em <strong>Baixar Addons Organizados</strong> e extraia o arquivo.</li>
+                            <li>Aperte <strong>Windows + R</strong>, cole este caminho e aperte Enter:
+                                <span class="path"><code>%localappdata%\Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang\minecraftWorlds</code></span></li>
+                            <li>Abra a pasta do seu mundo, guarde uma cópia de <code>behavior_packs</code> e <code>resource_packs</code>, apague-as e cole as novas pastas e os arquivos <code>.json</code>.</li>
+                        </ol>
+                    </details>
+                </section>
 
-            <!-- TUTORIAL 4: CELULAR (ANDROID) COM ZARCHIVER -->
-            <details class="info-section">
-                <summary><h3>📱 Tutorial: Como Colocar Mods na Pasta de um Mundo no Celular (Android)</h3></summary>
-                <div class="tutorial-content">
-                    <p class="tutorial-intro">
-                        <strong>Para quem é este tutorial?</strong> Se você baixou o pacote <code>.zip</code> com os addons organizados por esta ferramenta e precisa colocá-los dentro da pasta do seu mapa no celular.
-                    </p>
+                <section>
+                    <h2>Dúvidas comuns</h2>
+                    <details>
+                        <summary>O que posso enviar?</summary>
+                        <p>Para colocar mods no servidor, envie todos os <code>.mcpack</code> ou <code>.mcaddon</code> de uma vez, ou um <code>.zip</code> com todos dentro. Para mexer nos mods de um mapa que já existe, envie a pasta do mundo em <code>.zip</code> ou o arquivo <code>.mcworld</code>.</p>
+                    </details>
+                    <details>
+                        <summary>Os jogadores precisam instalar os mods?</summary>
+                        <p>Não. Com <code>texturepack-required=true</code> no <code>server.properties</code>, o servidor envia as texturas para o celular ou PC de cada jogador quando ele conecta.</p>
+                    </details>
+                    <details>
+                        <summary>O que são Behavior Pack e Resource Pack?</summary>
+                        <p>Pense em um carro. O <strong>Behavior Pack (BP)</strong> é o motor: funções, monstros, poderes e itens. O <strong>Resource Pack (RP)</strong> é a pintura: texturas, modelos e sons. A maioria dos mods precisa dos dois ligados.</p>
+                    </details>
+                    <details>
+                        <summary>Por que os itens do mod estão invisíveis ou roxos e pretos?</summary>
+                        <p>O jogo carregou o Behavior Pack, mas não o Resource Pack. Confira se os dois estão marcados e se os experimentos do mundo estão ligados.</p>
+                    </details>
+                    <details>
+                        <summary>O que significa "manifest com erro"?</summary>
+                        <p>O <code>manifest.json</code> é a identidade do mod: diz o nome, o código e a versão. Quando ele vem com erro de digitação, a ferramenta recria o arquivo e grava a correção no pacote.</p>
+                    </details>
+                    <details>
+                        <summary>Meus arquivos vão para a internet?</summary>
+                        <p>Não. Os arquivos são lidos e organizados no seu navegador e não saem do seu computador ou celular.</p>
+                    </details>
+                </section>
+            </div>
+        </div>
+    </main>
 
-                    <div class="tutorial-steps">
-                        <div class="tutorial-step">
-                            <div class="step-number">1</div>
-                            <div class="step-content">
-                                <h4>Instale o aplicativo ZArchiver</h4>
-                                <p>Abra a Google Play Store no seu celular e instale o aplicativo gratuito <strong>ZArchiver</strong>.</p>
-                            </div>
-                        </div>
+    <footer class="layer bedrock">
+        <div class="wrap">
+            <p>Feito por PgL do suporte para a comunidade de Minecraft Bedrock.</p>
+            <p>Use o cupom <strong>PGL</strong> na <a href="https://enxadahost.com/">EnxadaHost</a> e ganhe 10% de desconto.</p>
+            <p class="legal">Este projeto é um trabalho da comunidade e não é afiliado, endossado, patrocinado ou aprovado pela Mojang Studios ou pela Microsoft. Minecraft® e Mojang® são marcas registradas da Mojang Synergies AB. As outras marcas citadas pertencem aos seus proprietários.</p>
+        </div>
+    </footer>
 
-                        <div class="tutorial-step">
-                            <div class="step-number">2</div>
-                            <div class="step-content">
-                                <h4>Extraia o arquivo .zip baixado</h4>
-                                <p>Abra o <strong>ZArchiver</strong>, entre na pasta <strong>Download</strong>, dê um toque no arquivo <code>.zip</code> que você baixou aqui e escolha <strong>"Extrair para nome_do_arquivo/"</strong>.</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">3</div>
-                            <div class="step-content">
-                                <h4>Copie os arquivos</h4>
-                                <p>Segure o dedo em cima das pastas <code>behavior_packs</code> e <code>resource_packs</code> e escolha <strong>Copiar</strong>.</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">4</div>
-                            <div class="step-content">
-                                <h4>Cole dentro da pasta do seu mundo no Minecraft</h4>
-                                <p>Navegue pelas seguintes pastas no ZArchiver:</p>
-                                <div class="code-box">
-                                    <code>Memória interna &gt; Android &gt; data &gt; com.mojang.minecraftpe &gt; files &gt; games &gt; com.mojang &gt; minecraftWorlds</code>
-                                </div>
-                                <p>Entre na pasta do seu mundo, apague as pastas antigas e cole as novas!</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </details>
-
-            <!-- TUTORIAL 5: COMPUTADOR (WINDOWS) -->
-            <details class="info-section">
-                <summary><h3>💻 Tutorial: Como Colocar Mods na Pasta de um Mundo no Computador (Windows)</h3></summary>
-                <div class="tutorial-content">
-                    <p class="tutorial-intro">
-                        <strong>Para quem é este tutorial?</strong> Para quem joga no PC e quer aplicar as pastas de addons geradas pela ferramenta direto na pasta do seu mundo salvo no Windows.
-                    </p>
-
-                    <div class="tutorial-steps">
-                        <div class="tutorial-step">
-                            <div class="step-number">1</div>
-                            <div class="step-content">
-                                <h4>Baixe e extraia o arquivo .zip</h4>
-                                <p>Clique no botão <strong>"📥 Baixar Addons Organizados"</strong> e extraia o arquivo.</p>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">2</div>
-                            <div class="step-content">
-                                <h4>Abra a pasta do Minecraft usando o atalho Win + R</h4>
-                                <p>No teclado do seu computador, aperte as teclas <strong>Windows + R</strong> juntas. Cole exatamente o comando abaixo e aperte <strong>Enter</strong>:</p>
-                                <div class="code-box">
-                                    <code>%localappdata%\Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang\minecraftWorlds</code>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="tutorial-step">
-                            <div class="step-number">3</div>
-                            <div class="step-content">
-                                <h4>Substitua os arquivos dentro do seu mundo</h4>
-                                <p>Abra a pasta do seu mundo, apague as pastas antigas <code>behavior_packs</code> e <code>resource_packs</code> e cole as novas pastas e arquivos <code>world_...json</code>!</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </details>
-
-            <!-- FAQ SUPER DIDÁTICA -->
-            <details class="info-section">
-                <summary><h3>❓ Dúvidas e Problemas Frequentes (FAQ)</h3></summary>
-                <div class="faq-block">
-                    <div class="faq-item">
-                        <h4>Onde fica a pasta do mundo no servidor da EnxadaHost?</h4>
-                        <p>
-                            Ela fica em <code>worlds/Bedrock level/</code>. É exatamente dentro dessa pasta que você deve colar as pastas <code>behavior_packs/</code> e <code>resource_packs/</code>, além dos dois arquivos <code>world_behavior_packs.json</code> e <code>world_resource_packs.json</code>.
-                        </p>
-                    </div>
-
-                    <div class="faq-item">
-                        <h4>Os jogadores precisam instalar os mods no celular/PC deles para jogar no servidor?</h4>
-                        <p>
-                            <strong>Não obrigatoriamente!</strong> Se você deixar <code>texturepack-required=true</code> no seu arquivo <code>server.properties</code> na EnxadaHost, o próprio servidor baixa e carrega as texturas e modelos nos celulares e PCs dos seus amigos automaticamente quando eles conectam.
-                        </p>
-                    </div>
-
-                    <div class="faq-item">
-                        <h4>O que é Behavior Pack (BP) e Resource Pack (RP)?</h4>
-                        <p>
-                            Pense no mod como um carro: o <strong>Behavior Pack (BP)</strong> é o motor e as peças que fazem o carro andar (as funções, monstros, poderes e itens). 
-                            O <strong>Resource Pack (RP)</strong> é a lataria e a pintura do carro (as texturas dos blocos, roupas, interface e sons). 
-                            Para a maioria dos mods funcionarem 100%, você precisa ativar os dois juntos!
-                        </p>
-                    </div>
-
-                    <div class="faq-item">
-                        <h4>Por que os blocos ou itens do meu mod estão invisíveis ou roxos e pretos?</h4>
-                        <p>
-                            Isso acontece quando o Minecraft carregou o <strong>Behavior Pack</strong> (a função do item), mas faltou carregar o <strong>Resource Pack</strong> (a textura visual), ou você esqueceu de ligar os <strong>Experimentos</strong>.
-                        </p>
-                    </div>
-
-                    <div class="faq-item">
-                        <h4>O que significa "Manifest corrompido / incompleto"?</h4>
-                        <p>
-                            O arquivo <code>manifest.json</code> é a "certidão de nascimento" do mod. Muitos criadores cometem erros de digitação nesse arquivo. Quando isso acontece, o instalador limpa os erros e cria uma correção automática para o servidor conseguir carregar o mod sem crashar.
-                        </p>
-                    </div>
-
-                    <div class="faq-item">
-                        <h4>O instalador envia meus arquivos para a internet?</h4>
-                        <p>
-                            <strong>Não!</strong> Todo o processamento é feito 100% no seu próprio computador ou celular, direto no seu navegador. Nenhum arquivo seu é enviado para servidores externos.
-                        </p>
-                    </div>
-                </div>
-            </details>
-        </main>
-
-        <footer>
-            <p>Feito para a comunidade de Minecraft Bedrock 💜</p>
-            <p>Por: PgL do suporte</p>
-            <p>Cupom <strong>PGL</strong> na <a href="https://enxadahost.com/">EnxadaHost</a> para 10% de desconto</p>
-            <p style="margin-top:12px;color:#9e9e9e;font-size:0.9em;line-height:1.5;">
-                Este projeto é um trabalho da comunidade e <strong>não é afiliado, endossado, patrocinado ou aprovado</strong> pela Mojang Studios ou Microsoft. 
-                Minecraft® e Mojang® são marcas registradas da Mojang Synergies AB. Todas as outras marcas citadas pertencem aos seus respectivos proprietários.
-            </p>
-        </footer>
-    </div>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip-utils/0.1.0/jszip-utils.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
     <script src="script.js"></script>
 </body>
 </html>

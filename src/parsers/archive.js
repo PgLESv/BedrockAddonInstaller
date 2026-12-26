@@ -1,114 +1,103 @@
-import { CONFIG } from '../core/config.js';
-import { state } from '../core/state.js';
-
 export function isArchiveFile(fileName) {
-    const archiveExtensions = ['.zip', '.mcpack', '.mcaddon', '.tar', '.gz', '.tgz'];
-    const lowerName = (fileName || '').toLowerCase();
-    return archiveExtensions.some(ext => lowerName.endsWith(ext)) || lowerName.endsWith('.tar.gz');
+    return /\.(zip|mcpack|mcaddon|tar|gz|tgz)$/i.test(fileName || '');
 }
 
-export function cleanupCache() {
-    const now = Date.now();
-    if (now - state._cache.lastCleanup > CONFIG.CACHE_TTL) {
-        state._cache.decompressedFiles.clear();
-        state._cache.lastCleanup = now;
-        console.log('🧹 Cache limpo');
+export function isManifestFile(path) {
+    return /(^|\/)manifest\.json$/i.test(path);
+}
+
+// Arquivos ocultos que o macOS coloca nos zips (ex: __MACOSX/Pack/._manifest.json)
+export function isMacJunk(path) {
+    return /(^|\/)(__MACOSX\/|\._)/.test(path);
+}
+
+// Registros PAX têm o formato "<tamanho> <chave>=<valor>\n", com o tamanho em bytes
+function readPaxPath(bytes, decoder) {
+    let path = null;
+    let pos = 0;
+    while (pos < bytes.length) {
+        const space = bytes.indexOf(32, pos);
+        const length = parseInt(decoder.decode(bytes.subarray(pos, space)), 10);
+        if (space < 0 || !(length > 0)) break;
+        const record = decoder.decode(bytes.subarray(space + 1, pos + length - 1));
+        if (record.startsWith('path=')) path = record.slice(5);
+        pos += length;
     }
+    return path;
 }
 
-export async function processTarFile(uint8Array) {
+export function processTarFile(uint8Array) {
     const zip = new JSZip();
-    try {
-        let offset = 0;
-        const decoder = new TextDecoder('utf-8');
-        let filesProcessed = 0;
-        
-        while (offset < uint8Array.length - 512) {
-            const header = uint8Array.slice(offset, offset + 512);
-            const isEmptyBlock = header.every(byte => byte === 0);
-            if (isEmptyBlock) {
-                const nextHeader = uint8Array.slice(offset + 512, offset + 1024);
-                if (nextHeader.every(byte => byte === 0)) break;
-                offset += 512;
-                continue;
-            }
-            
-            const nameBytes = header.slice(0, 100);
-            const nameEnd = nameBytes.indexOf(0);
-            let fileName = decoder.decode(nameBytes.slice(0, nameEnd > 0 ? nameEnd : 100)).trim();
-            if (!fileName) {
-                offset += 512;
-                continue;
-            }
-            
-            const fileType = String.fromCharCode(header[156]);
-            const sizeBytes = header.slice(124, 136);
-            const sizeStr = decoder.decode(sizeBytes).trim().replace(/\0/g, '').replace(/\s/g, '');
-            let fileSize = parseInt(sizeStr, 8) || 0;
-            
-            if (fileType === 'L') {
-                offset += 512;
-                if (fileSize > 0 && offset + fileSize <= uint8Array.length) {
-                    const longNameBytes = uint8Array.slice(offset, offset + fileSize);
-                    fileName = decoder.decode(longNameBytes).replace(/\0/g, '').trim();
-                }
-                const padding = (512 - (fileSize % 512)) % 512;
-                offset += fileSize + padding;
-                continue;
-            }
-            
-            const prefix = decoder.decode(header.slice(345, 500)).split('\0')[0].trim();
-            if (prefix) fileName = prefix + '/' + fileName;
-            
-            offset += 512;
-            
-            if (fileType === '5' || fileName.endsWith('/')) {
-                zip.folder(fileName.replace(/\/$/, ''));
-                filesProcessed++;
-            } else if (fileType === '0' || fileType === '\0' || fileType === '') {
-                if (fileSize > 0 && offset + fileSize <= uint8Array.length) {
-                    const content = uint8Array.slice(offset, offset + fileSize);
-                    zip.file(fileName, content);
-                    filesProcessed++;
-                }
-            }
-            if (fileSize > 0) {
-                const padding = (512 - (fileSize % 512)) % 512;
-                offset += fileSize + padding;
-            }
+    const decoder = new TextDecoder('utf-8');
+    const readText = (bytes) => decoder.decode(bytes).split('\0')[0].trim();
+    let offset = 0;
+    // Nome longo (GNU 'L' ou PAX 'x') que vale para a próxima entrada
+    let longName = null;
+
+    while (offset < uint8Array.length - 512) {
+        const header = uint8Array.subarray(offset, offset + 512);
+        offset += 512;
+        if (header.every(byte => byte === 0)) {
+            // Dois blocos vazios seguidos marcam o fim do TAR
+            if (uint8Array.subarray(offset, offset + 512).every(byte => byte === 0)) break;
+            continue;
         }
-        return zip;
-    } catch (error) {
-        console.error('❌ Erro ao processar TAR:', error);
-        throw error;
+
+        const fileType = String.fromCharCode(header[156]);
+        const fileSize = parseInt(readText(header.subarray(124, 136)), 8) || 0;
+        if (offset + fileSize > uint8Array.length) {
+            throw new Error('Arquivo TAR incompleto');
+        }
+        const content = uint8Array.subarray(offset, offset + fileSize);
+        offset += Math.ceil(fileSize / 512) * 512;
+
+        if (fileType === 'L') {
+            longName = readText(content);
+            continue;
+        }
+        if (fileType === 'x') {
+            longName = readPaxPath(content, decoder) ?? longName;
+            continue;
+        }
+        if (fileType === 'g') continue;
+
+        const prefix = readText(header.subarray(345, 500));
+        const shortName = readText(header.subarray(0, 100));
+        const fileName = longName ?? (prefix ? `${prefix}/${shortName}` : shortName);
+        longName = null;
+
+        // Caminhos com ".." poderiam gravar fora da pasta ao extrair o zip gerado
+        if (!fileName || fileName.split('/').includes('..')) continue;
+
+        const isFile = fileType === '0' || fileType === '\0';
+        if (isFile && !fileName.endsWith('/')) {
+            zip.file(fileName, content);
+        }
     }
+    return zip;
+}
+
+async function gunzip(file) {
+    const stream = file.stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 export async function decompressFile(file) {
     const fileName = file.name.toLowerCase();
-    try {
-        if (fileName.endsWith('.rar') || fileName.endsWith('.7z')) {
-            throw new Error(`Arquivos ${fileName.endsWith('.rar') ? '.rar' : '.7z'} não são suportados diretamente. Converta para .zip.`);
-        }
-        
-        if (fileName.endsWith('.gz') || fileName.endsWith('.tgz')) {
-            const arrayBuffer = await file.arrayBuffer();
-            const decompressed = pako.ungzip(new Uint8Array(arrayBuffer));
-            if (fileName.endsWith('.tar.gz') || fileName.endsWith('.tgz')) {
-                return await processTarFile(decompressed);
-            } else {
-                return await JSZip.loadAsync(new Blob([decompressed]));
-            }
-        }
+    if (fileName.endsWith('.rar') || fileName.endsWith('.7z')) {
+        throw new Error('arquivos .rar e .7z não são suportados, converta para .zip');
+    }
 
-        if (fileName.endsWith('.tar')) {
-            const arrayBuffer = await file.arrayBuffer();
-            return await processTarFile(new Uint8Array(arrayBuffer));
-        }
-        
+    try {
+        if (/\.(tar\.gz|tgz)$/.test(fileName)) return processTarFile(await gunzip(file));
+        if (fileName.endsWith('.gz')) return await JSZip.loadAsync(await gunzip(file));
+        if (fileName.endsWith('.tar')) return processTarFile(new Uint8Array(await file.arrayBuffer()));
         return await JSZip.loadAsync(file);
     } catch (error) {
         console.error(`Erro ao descompactar ${file.name}:`, error);
-        throw error;
+        const reason = /encrypted/i.test(error.message)
+            ? 'arquivo protegido por senha'
+            : 'arquivo corrompido ou em formato inválido';
+        throw new Error(reason, { cause: error });
     }
 }

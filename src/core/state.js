@@ -5,47 +5,27 @@ export function generatePackId() {
 }
 
 export const state = {
+    // Em worldMode, o mapa é sempre uploadedFiles[0]
     uploadedFiles: [],
-    processedAddons: {
-        behaviorPacks: [],
-        resourcePacks: [],
-        unknownPacks: []
-    },
-    activationState: {
-        behaviorPacks: {},
-        resourcePacks: {},
-        unknownPacks: {}
-    },
     worldMode: false,
+    // { name, activation: { behavior, resource } }: listas de ativação originais do mapa (null se não existirem)
     worldData: null,
-    uiFeedback: {
-        dedupe: null
-    },
-    duplicateSelection: {},
-    _cache: {
-        decompressedFiles: new Map(),
-        lastCleanup: Date.now()
-    }
+    // Cada pack tem type ('behavior' | 'resource' | 'unknown') e active (ligado/desligado)
+    packs: [],
+    // { name, reason } de tudo que não pôde ser lido
+    skipped: [],
+    dedupe: null
 };
 
 export function resetProcessedAddons() {
-    state.processedAddons = {
-        behaviorPacks: [],
-        resourcePacks: [],
-        unknownPacks: []
-    };
-    state.activationState = {
-        behaviorPacks: {},
-        resourcePacks: {},
-        unknownPacks: {}
-    };
+    state.packs = [];
+    state.skipped = [];
+    state.worldData = null;
+    state.dedupe = null;
 }
 
 export function clearState() {
     state.uploadedFiles = [];
-    resetProcessedAddons();
     state.worldMode = false;
-    state.worldData = null;
-    state.uiFeedback = { dedupe: null };
-    state.duplicateSelection = {};
+    resetProcessedAddons();
 }

@@ -1,5 +1,6 @@
 export const elements = {
     get dropZone() { return document.getElementById('dropZone'); },
+    get craftGrid() { return document.getElementById('craftGrid'); },
     get fileInput() { return document.getElementById('fileInput'); },
     get filesList() { return document.getElementById('filesList'); },
     get actions() { return document.getElementById('actions'); },
@@ -19,7 +20,6 @@ export const elements = {
     get worldName() { return document.getElementById('worldName'); },
     get worldManagement() { return document.getElementById('worldManagement'); },
     get additionalAddons() { return document.getElementById('additionalAddons'); },
-    get additionalAddonsList() { return document.getElementById('additionalAddonsList'); },
     get resultsTitle() { return document.getElementById('resultsTitle'); },
     get activationTitle() { return document.getElementById('activationTitle'); },
     get activationDescription() { return document.getElementById('activationDescription'); }

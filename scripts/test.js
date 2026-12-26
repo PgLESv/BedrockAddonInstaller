@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { removeJsonComments, detectPackType, parseManifestSafe } from '../src/parsers/manifest.js';
 import { escapeHtml, sanitizeFolderName } from '../src/utils/security.js';
-import { formatFileSize, truncateName, getFileIcon } from '../src/utils/formatters.js';
+import { formatFileSize, truncateName, getFileKind } from '../src/utils/formatters.js';
 import { isArchiveFile } from '../src/parsers/archive.js';
 import { formatPacksJson } from '../src/services/packService.js';
 
@@ -51,6 +51,7 @@ const { manifest, isCorrupted } = parseManifestSafe(brokenJson, 'FallbackPack');
 assert.strictEqual(isCorrupted, true);
 assert.strictEqual(manifest.header.uuid, '12345678-1234-1234-1234-123456789abc', 'Deve extrair UUID essencial mesmo em JSON quebrado!');
 assert.deepStrictEqual(manifest.header.version, [2, 1, 0]);
+assert.deepStrictEqual(manifest.modules, [], 'Sem módulos legíveis, o tipo não pode ser adivinhado');
 console.log('  ✅ parseManifestSafe e extração essencial validados.');
 
 // 4. Segurança e sanitização
@@ -59,6 +60,7 @@ const unsafe = `<script>alert("xss")</script> & Bob's Pack`;
 const safe = escapeHtml(unsafe);
 assert.ok(!safe.includes('<') && !safe.includes('>') && !safe.includes('"') && !safe.includes("'"));
 assert.strictEqual(sanitizeFolderName('Pack: With / Invalid * Chars?'), 'Pack_ With _ Invalid _ Chars_');
+assert.strictEqual(sanitizeFolderName('..'), 'Pack', 'Nome ".." não pode sair da pasta de packs');
 console.log('  ✅ escapeHtml e sanitizeFolderName validados.');
 
 // 5. Formatadores
@@ -68,9 +70,9 @@ assert.strictEqual(formatFileSize(1024), '1 KB');
 assert.strictEqual(formatFileSize(1024 * 1024 * 5), '5 MB');
 assert.strictEqual(truncateName('small.zip', 20), 'small.zip');
 assert.strictEqual(truncateName('very_long_file_name_that_exceeds_limit.mcpack', 25).endsWith('.mcpack'), true);
-assert.strictEqual(getFileIcon('world.mcworld'), '🌍');
-assert.strictEqual(getFileIcon('addon.mcpack'), '📦');
-assert.strictEqual(getFileIcon('archive.zip'), '🗜️');
+assert.strictEqual(getFileKind('world.mcworld'), 'world');
+assert.strictEqual(getFileKind('addon.mcpack'), 'pack');
+assert.strictEqual(getFileKind('archive.zip'), 'archive');
 assert.strictEqual(isArchiveFile('test.mcpack'), true);
 assert.strictEqual(isArchiveFile('test.rar'), false);
 assert.strictEqual(isArchiveFile('test.7z'), false);
@@ -85,75 +87,25 @@ assert.strictEqual(parsedActive[0].pack_id, 'abc-123');
 assert.deepStrictEqual(parsedActive[0].version, [1, 0, 0]);
 console.log('  ✅ formatPacksJson validado.');
 
-// 7. Prevenção de colisão de nomes de pastas
-console.log('7. Testando algoritmo de prevenção de colisão de pastas...');
-const usedPaths = new Set();
-function getUniqueFolder(basePrefix, packName) {
-    const cleanName = sanitizeFolderName(packName);
-    let target = `${basePrefix}/${cleanName}/`.replace(/\/+/g, '/');
-    if (!usedPaths.has(target)) {
-        usedPaths.add(target);
-        return target;
-    }
-    let counter = 2;
-    while (usedPaths.has(`${basePrefix}/${cleanName}_${counter}/`.replace(/\/+/g, '/'))) {
-        counter++;
-    }
-    const unique = `${basePrefix}/${cleanName}_${counter}/`.replace(/\/+/g, '/');
-    usedPaths.add(unique);
-    return unique;
-}
-const p1 = getUniqueFolder('behavior_packs', 'Super Pack');
-const p2 = getUniqueFolder('behavior_packs', 'Super Pack');
-const p3 = getUniqueFolder('behavior_packs', 'Super Pack');
-assert.strictEqual(p1, 'behavior_packs/Super Pack/');
-assert.strictEqual(p2, 'behavior_packs/Super Pack_2/');
-assert.strictEqual(p3, 'behavior_packs/Super Pack_3/');
-
-// Teste de normalização de caminhos de mapa exportados (eliminação de 'Bedrock level/')
-function testCleanWorldPackPath(originalPath, defaultPrefix, packName) {
-    if (originalPath) {
-        let p = originalPath.replace(/\\/g, '/').replace(/^\/+/, '');
-        const bpIdx = p.indexOf('behavior_packs/');
-        const rpIdx = p.indexOf('resource_packs/');
-        const unkIdx = p.indexOf('unknown_packs/');
-        if (bpIdx >= 0) p = p.substring(bpIdx);
-        else if (rpIdx >= 0) p = p.substring(rpIdx);
-        else if (unkIdx >= 0) p = p.substring(unkIdx);
-        if (!p.endsWith('/')) p += '/';
-        return p;
-    }
-    return `${defaultPrefix}/${sanitizeFolderName(packName)}/`;
-}
-assert.strictEqual(
-    testCleanWorldPackPath('Bedrock level/behavior_packs/Adventures/', 'behavior_packs', 'Adventures'),
-    'behavior_packs/Adventures/'
-);
-assert.strictEqual(
-    testCleanWorldPackPath('My World 1.21/resource_packs/Textures/', 'resource_packs', 'Textures'),
-    'resource_packs/Textures/'
-);
-console.log('  ✅ Prevenção de colisão e normalização de caminhos de exportação validadas com sucesso.');
-
-// 8. Integridade de IDs do index.html
-console.log('8. Testando integridade do index.html contra referências da UI...');
+// 7. Integridade de IDs do index.html
+console.log('7. Testando integridade do index.html contra referências da UI...');
 import fs from 'node:fs';
 const html = fs.readFileSync('index.html', 'utf8');
 const requiredIds = [
-  'dropZone', 'fileInput', 'filesList', 'actions', 'processBtn', 'clearBtn',
+  'dropZone', 'craftGrid', 'fileInput', 'filesList', 'actions', 'processBtn', 'clearBtn',
   'progressSection', 'progressFill', 'progressText', 'resultsSection',
   'resultsStats', 'downloadBtn', 'downloadBtnText', 'packsActivation',
   'selectAllBtn', 'deselectAllBtn', 'worldInfo', 'worldName',
-  'worldManagement', 'additionalAddons', 'additionalAddonsList',
+  'worldManagement', 'additionalAddons',
   'resultsTitle', 'activationTitle', 'activationDescription'
 ];
 for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `ID obrigatório ausente no index.html: ${id}`);
 }
-console.log('  ✅ Todos os 24 IDs do DOM validados.');
+console.log('  ✅ Todos os IDs do DOM validados.');
 
-// 9. Validador de Schema do Bedrock Manifest
-console.log('9. Testando validador de schema validateBedrockManifest...');
+// 8. Validador de Schema do Bedrock Manifest
+console.log('8. Testando validador de schema validateBedrockManifest...');
 import { validateBedrockManifest } from '../src/parsers/manifestValidator.js';
 
 // Caso Válido
@@ -190,13 +142,21 @@ const badUuidResult = validateBedrockManifest({
 assert.strictEqual(badUuidResult.valid, false);
 assert.ok(badUuidResult.errors.some(e => e.includes('UUID do cabeçalho')));
 
-// Caso Inválido: Versão que não é array de 3 números
+// Caso Inválido: Versão sem 3 números
 const badVersionResult = validateBedrockManifest({
-    header: { name: 'Bad', uuid: '11111111-2222-3333-4444-555555555555', version: '1.0.0' },
+    header: { name: 'Bad', uuid: '11111111-2222-3333-4444-555555555555', version: '1.0' },
     modules: [{ type: 'resources' }]
 });
 assert.strictEqual(badVersionResult.valid, false);
 assert.ok(badVersionResult.errors.some(e => e.includes('Versão')));
+
+// Caso Válido: versões em texto (format_version 3)
+const textVersionResult = validateBedrockManifest({
+    format_version: 3,
+    header: { ...validManifest.header, version: '1.3.1', min_engine_version: '1.21.0' },
+    modules: validManifest.modules
+});
+assert.deepStrictEqual(textVersionResult, { valid: true, errors: [], warnings: [] });
 
 // Caso Inválido: UUID do módulo idêntico ao do header
 const duplicateUuidResult = validateBedrockManifest({
@@ -207,8 +167,8 @@ assert.strictEqual(duplicateUuidResult.valid, false);
 assert.ok(duplicateUuidResult.errors.some(e => e.includes('idêntico ao UUID do header')));
 console.log('  ✅ validateBedrockManifest validou casos válidos e de erro com perfeição.');
 
-// 10. Arquivos PWA e Offline
-console.log('10. Testando integridade dos arquivos PWA (manifest.webmanifest e sw.js)...');
+// 9. Arquivos PWA e Offline
+console.log('9. Testando integridade dos arquivos PWA (manifest.webmanifest e sw.js)...');
 assert.ok(fs.existsSync('manifest.webmanifest'), 'manifest.webmanifest deve existir');
 assert.ok(fs.existsSync('sw.js'), 'sw.js deve existir');
 const webManifestContent = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));

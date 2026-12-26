@@ -128,19 +128,9 @@ export function generateRandomUUID() {
     });
 }
 
-export function parseManifestSafe(rawContent, fallbackName = 'Addon Desconhecido', isFromWorld = false) {
-    if (!rawContent) {
-        return {
-            manifest: {
-                format_version: 2,
-                header: { name: fallbackName, uuid: generateRandomUUID(), version: [1, 0, 0] },
-                modules: [{ type: 'data', uuid: generateRandomUUID(), version: [1, 0, 0] }]
-            },
-            isCorrupted: true
-        };
-    }
-
-    const cleanRaw = typeof rawContent === 'string' ? rawContent.replace(/^[\uFEFF\uFFFE]+/, '') : '';
+// Em um manifest ilegível, "modules" pode voltar vazio: o tipo do pack não é adivinhado aqui
+export function parseManifestSafe(rawContent, fallbackName = 'Addon Desconhecido') {
+    const cleanRaw = (rawContent || '').replace(/^[\uFEFF\uFFFE]+/, '');
     let cleaned = removeJsonComments(cleanRaw);
     let manifest = null;
     let isCorrupted = false;
@@ -161,15 +151,13 @@ export function parseManifestSafe(rawContent, fallbackName = 'Addon Desconhecido
             manifest = {
                 format_version: 2,
                 header: {
-                    name: fallbackName + ' ⚠️',
-                    description: isFromWorld ? 'Manifest corrompido - Pack do mundo' : 'Manifest inválido — placeholder gerado',
+                    name: fallbackName,
+                    description: 'Manifest recriado automaticamente',
                     uuid: essentials.uuid || generateRandomUUID(),
                     version: essentials.version || [1, 0, 0],
                     min_engine_version: [1, 20, 0]
                 },
-                modules: (essentials.modules && essentials.modules.length > 0)
-                    ? essentials.modules
-                    : [{ type: 'data', uuid: generateRandomUUID(), version: [1, 0, 0] }]
+                modules: essentials.modules
             };
         }
     }
